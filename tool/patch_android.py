@@ -374,6 +374,44 @@ def patch_extras(cfg):
     print(f"extras ok (queryAllPackages: {query_all}, impeller: {impeller})")
 
 
+MEDIA3_VERSION = "1.5.1"
+
+
+def patch_media3():
+    """Quality video engine: Media3Engine.kt next to MainActivity, the ExoPlayer dependency, Picture-in-Picture flag.
+    Only media3-exoplayer is declared (no other media3 module): Gradle then keeps every media3 part on ONE version,
+    also when the video_player plugin brings a newer one."""
+    kotlin_root = ROOT / "android/app/src/main/kotlin"
+    mains = list(kotlin_root.rglob("MainActivity.kt")) if kotlin_root.exists() else []
+    src = (ROOT / "tool/templates/Media3Engine.kt").read_text("utf-8")
+    dests = [m.parent / "Media3Engine.kt" for m in mains] or [kotlin_root / "com/fyleon/app/Media3Engine.kt"]
+    for d in dests:
+        d.parent.mkdir(parents=True, exist_ok=True)
+        d.write_text(src, "utf-8")
+    for name in ("build.gradle.kts", "build.gradle"):
+        g = ROOT / "android/app" / name
+        if not g.exists():
+            continue
+        txt = g.read_text("utf-8")
+        if "androidx.media3:media3-exoplayer" not in txt:
+            if g.suffix == ".kts":
+                line = f'    implementation("androidx.media3:media3-exoplayer:{MEDIA3_VERSION}")\n'
+            else:
+                line = f"    implementation 'androidx.media3:media3-exoplayer:{MEDIA3_VERSION}'\n"
+            if re.search(r"dependencies\s*\{\n", txt):
+                txt = re.sub(r"(dependencies\s*\{\n)", lambda m: m.group(1) + line, txt, count=1)
+            else:
+                txt += "\ndependencies {\n" + line + "}\n"
+            g.write_text(txt, "utf-8")
+    text = MANIFEST.read_text("utf-8")
+    m = re.search(r'<activity\b[^>]*android:name="\.MainActivity"[^>]*>', text)
+    if m and "supportsPictureInPicture" not in m.group(0):
+        tag = m.group(0).replace("<activity", '<activity android:supportsPictureInPicture="true"', 1)
+        text = text[: m.start()] + tag + text[m.end():]
+        MANIFEST.write_text(text, "utf-8")
+    print("media3 engine ok (ExoPlayer " + MEDIA3_VERSION + ", picture-in-picture)")
+
+
 if __name__ == "__main__":
     _cfg = load_config()
     patch_manifest(_cfg)
@@ -383,3 +421,4 @@ if __name__ == "__main__":
     patch_intents_and_activity()
     patch_installer()
     patch_extras(_cfg)
+    patch_media3()

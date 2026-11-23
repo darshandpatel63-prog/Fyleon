@@ -63,6 +63,13 @@ Legend: [x] done in code (untested on device) | [ ] planned
 - [x] Session 12: decoder check banners, stall watchdog, playback log, sleep timer, frame step, library thumbnails made safe (one at a time, never during playback, switchable)
 - [ ] v2 (needs a stronger engine): audio-track + embedded-subtitle selection, Picture-in-Picture, frame-step, chapters, software decoders, network streams, trim/convert tools
 
+## Session 15: Video v2 (code written, awaiting first compile + device test) - see VIDEO_V2_PLAN.md
+- [x] Quality engine (Media3, native picture surface) with automatic fallback to the standard player
+- [x] Sound & picture sheet: audio / picture stream choice, picture size limit, picture enhancement presets + sliders, Smart sound, volume boost, equalizer, bass, surround, skip silence
+- [x] Subtitles inside the video, Picture in picture, HDR + decoder size (4K / 6K / 8K) information
+- [x] Playback log and status line removed
+- [ ] v2.1: sharpen / denoise, FFmpeg decoders, picture subtitles, audio delay, chapters; v3: network streams, casting, trim tools
+
 ## Ideas taken from other file managers
 (From general knowledge of Google Files, Xiaomi/MIUI, Samsung My Files, Oppo/Realme (ColorOS), iOS Files, Windows Explorer,
 macOS Finder, Linux file managers. Own UI and names; nothing copied.)

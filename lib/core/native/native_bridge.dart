@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../utils/platform_utils.dart';
@@ -144,13 +145,33 @@ class VideoInfo {
 
 /// Does this phone have a decoder for a codec, and is it hardware or software?
 class DecoderCheck {
-  const DecoderCheck({required this.supported, this.name, this.software = false, this.hardwareExists = false, this.decoders = const []});
+  const DecoderCheck({
+    required this.supported,
+    this.name,
+    this.software = false,
+    this.hardwareExists = false,
+    this.decoders = const [],
+    this.maxWidth = 0,
+    this.maxHeight = 0,
+    this.anyMaxWidth = 0,
+    this.anyMaxHeight = 0,
+    this.sizeSupported = true,
+  });
 
   final bool supported;
   final String? name; // the decoder Android would pick
   final bool software; // the picked decoder is software-only (can be slow / hot)
   final bool hardwareExists;
   final List<String> decoders;
+
+  /// Biggest picture the picked decoder can do (0 = unknown) and the biggest of any decoder for this codec.
+  final int maxWidth;
+  final int maxHeight;
+  final int anyMaxWidth;
+  final int anyMaxHeight;
+
+  /// false when this video is bigger than what the picked decoder can handle (for example 6K / 8K).
+  final bool sizeSupported;
 
   static DecoderCheck? fromMap(Map<Object?, Object?> m) {
     if (!m.containsKey('supported')) return null;
@@ -160,6 +181,11 @@ class DecoderCheck {
       software: m['software'] == true,
       hardwareExists: m['hardware'] == true,
       decoders: [for (final d in (m['decoders'] as List? ?? const [])) d.toString()],
+      maxWidth: (m['maxW'] as num?)?.toInt() ?? 0,
+      maxHeight: (m['maxH'] as num?)?.toInt() ?? 0,
+      anyMaxWidth: (m['anyMaxW'] as num?)?.toInt() ?? 0,
+      anyMaxHeight: (m['anyMaxH'] as num?)?.toInt() ?? 0,
+      sizeSupported: m['sizeOk'] != false,
     );
   }
 }
@@ -179,10 +205,20 @@ class NativeBridge {
   /// Fires when new incoming files were copied and are ready to be taken.
   Stream<void> get onFilesReady => _filesReady.stream;
 
+  /// true while the app is shown as a small Picture-in-Picture window.
+  final ValueNotifier<bool> pipActive = ValueNotifier<bool>(false);
+
   Future<dynamic> _onCall(MethodCall call) async {
     if (call.method == 'filesReady') _filesReady.add(null);
+    if (call.method == 'pipChanged') {
+      final a = call.arguments;
+      pipActive.value = a is Map && a['on'] == true;
+    }
     return null;
   }
+
+  /// Small floating window (Android 8+). [width] x [height] = the shape of the video.
+  Future<bool> enterPip(int width, int height) => _bool('enterPip', {'w': width, 'h': height});
 
   Future<List<String>> takeFiles() async {
     if (!isAndroid) return const [];

@@ -51,6 +51,9 @@ class VideoSettingsScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.only(bottom: 40),
         children: [
+          section('ENGINE'),
+          sw('Quality engine (recommended)', s.qualityEngine, (x, v) => x.copyWith(qualityEngine: v),
+              sub: 'Best picture and sound, audio and subtitle tracks, sound effects, picture in picture, 4K / 6K where the phone can. It switches to the standard player by itself if it cannot start a video.'),
           section('PLAYBACK'),
           dropdown<int>('Skip button / double tap', s.skipSeconds, const [(5, '5 s'), (10, '10 s'), (15, '15 s'), (30, '30 s')], (x, v) => x.copyWith(skipSeconds: v)),
           dropdown<ResumeMode>('Continue where I stopped', s.resumeMode, const [(ResumeMode.auto, 'Automatically'), (ResumeMode.ask, 'Ask me'), (ResumeMode.never, 'Never')], (x, v) => x.copyWith(resumeMode: v)),
@@ -95,7 +98,6 @@ class VideoSettingsScreen extends ConsumerWidget {
           sw('Dark background', s.subBackground, (x, v) => x.copyWith(subBackground: v)),
           ListTile(title: Text('Height from the bottom: ${s.subBottom}')),
           Slider(value: s.subBottom.toDouble(), min: 0, max: 200, onChanged: (v) => n.update((x) => x.copyWith(subBottom: v.round()))),
-          sw('Show a small status line on the picture', s.diagnostics, (x, v) => x.copyWith(diagnostics: v), sub: 'Playing / paused, time and size. Helps to find problems.'),
           section('DATA ON THIS PHONE'),
           sw('Show pictures of the videos in the library', s.thumbnails, (x, v) => x.copyWith(thumbnails: v), sub: 'Made one at a time by Android and never while a video plays. Turn off if the phone is slow.'),
           const _ThumbTile(),

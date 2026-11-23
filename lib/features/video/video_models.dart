@@ -69,7 +69,8 @@ class VideoSettings {
     this.subAuto = true,
     this.thumbnails = true,
     this.immersive = false,
-    this.diagnostics = true,
+    this.qualityEngine = true,
+    this.fx = const VideoFx(),
   });
 
   final int skipSeconds;
@@ -102,8 +103,11 @@ class VideoSettings {
   /// Hide the Android status + navigation bars while playing. OFF by default: changing the window can blank the picture on some phones.
   final bool immersive;
 
-  /// A small status line on the picture (state, time, size) so a black screen can be told apart from a frozen one.
-  final bool diagnostics;
+  /// Use the quality engine (Media3: audio / subtitle tracks, sound effects, PiP). It falls back to the standard player by itself.
+  final bool qualityEngine;
+
+  /// Picture enhancement and sound effects.
+  final VideoFx fx;
 
   VideoSettings copyWith({
     int? skipSeconds,
@@ -131,7 +135,8 @@ class VideoSettings {
     bool? subAuto,
     bool? thumbnails,
     bool? immersive,
-    bool? diagnostics,
+    bool? qualityEngine,
+    VideoFx? fx,
   }) =>
       VideoSettings(
         skipSeconds: skipSeconds ?? this.skipSeconds,
@@ -159,7 +164,8 @@ class VideoSettings {
         subAuto: subAuto ?? this.subAuto,
         thumbnails: thumbnails ?? this.thumbnails,
         immersive: immersive ?? this.immersive,
-        diagnostics: diagnostics ?? this.diagnostics,
+        qualityEngine: qualityEngine ?? this.qualityEngine,
+        fx: fx ?? this.fx,
       );
 
   Map<String, Object?> toJson() => {
@@ -188,7 +194,8 @@ class VideoSettings {
         'sAuto': subAuto,
         'thumbs': thumbnails,
         'imm': immersive,
-        'diag': diagnostics,
+        'qeng': qualityEngine,
+        'fx': fx.toJson(),
       };
 
   static VideoSettings fromJson(Object? raw) {
@@ -231,7 +238,8 @@ class VideoSettings {
       subAuto: b('sAuto', d.subAuto),
       thumbnails: b('thumbs', d.thumbnails),
       immersive: b('imm', d.immersive),
-      diagnostics: b('diag', d.diagnostics),
+      qualityEngine: b('qeng', d.qualityEngine),
+      fx: VideoFx.fromJson(raw['fx']),
     );
   }
 }
@@ -493,3 +501,280 @@ String formatClock(Duration d) {
   final body = h > 0 ? '$h:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}' : '${x.inMinutes}:${s.toString().padLeft(2, '0')}';
   return neg ? '-$body' : body;
 }
+
+/// Language tag from a file's metadata, only when it looks like one ("gu", "eng", "pt-BR"). Garbage like "```" and "und" -> null.
+String? cleanLang(String? l) {
+  if (l == null) return null;
+  final x = l.trim();
+  if (x.toLowerCase() == 'und') return null;
+  return RegExp(r'^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$').hasMatch(x) ? x : null;
+}
+
+// ------------------------------------------------------------------ languages
+
+const _lang3 = {
+  'eng': 'English',
+  'guj': 'Gujarati',
+  'hin': 'Hindi',
+  'mar': 'Marathi',
+  'tam': 'Tamil',
+  'tel': 'Telugu',
+  'ben': 'Bengali',
+  'urd': 'Urdu',
+  'spa': 'Spanish',
+  'fra': 'French',
+  'fre': 'French',
+  'deu': 'German',
+  'ger': 'German',
+  'ita': 'Italian',
+  'por': 'Portuguese',
+  'rus': 'Russian',
+  'ara': 'Arabic',
+  'jpn': 'Japanese',
+  'kor': 'Korean',
+  'zho': 'Chinese',
+  'chi': 'Chinese',
+};
+
+/// "gu" / "guj" -> "Gujarati"; unknown tags are shown as they are; null when there is nothing sensible.
+String? languageName(String? tag) {
+  final c = cleanLang(tag);
+  if (c == null) return null;
+  final base = c.split('-').first.toLowerCase();
+  return _languageNames[base] ?? _lang3[base] ?? c;
+}
+
+// ------------------------------------------------------------------ picture + sound enhancement
+
+enum EnhancePreset { original, auto, vivid, cinema, bright, custom }
+
+extension EnhancePresetX on EnhancePreset {
+  String get label {
+    switch (this) {
+      case EnhancePreset.original:
+        return 'Original';
+      case EnhancePreset.auto:
+        return 'Auto enhance';
+      case EnhancePreset.vivid:
+        return 'Vivid';
+      case EnhancePreset.cinema:
+        return 'Cinema';
+      case EnhancePreset.bright:
+        return 'Bright';
+      case EnhancePreset.custom:
+        return 'Custom';
+    }
+  }
+}
+
+/// contrast / brightness / saturation, each from -1 to 1 (0 = untouched)
+class EnhanceValues {
+  const EnhanceValues(this.contrast, this.brightness, this.saturation);
+
+  final double contrast;
+  final double brightness;
+  final double saturation;
+
+  bool get isNeutral => contrast == 0 && brightness == 0 && saturation == 0;
+}
+
+const _presetValues = <EnhancePreset, EnhanceValues>{
+  EnhancePreset.original: EnhanceValues(0, 0, 0),
+  EnhancePreset.auto: EnhanceValues(0.12, 0.03, 0.18),
+  EnhancePreset.vivid: EnhanceValues(0.15, 0, 0.35),
+  EnhancePreset.cinema: EnhanceValues(0.20, -0.04, -0.05),
+  EnhancePreset.bright: EnhanceValues(0.05, 0.12, 0.10),
+};
+
+/// What the owner chose for picture and sound in the player ("Sound & picture" sheet). Saved with the video settings.
+class VideoFx {
+  const VideoFx({
+    this.preset = EnhancePreset.original,
+    this.contrast = 0,
+    this.brightness = 0,
+    this.saturation = 0,
+    this.smartSound = false,
+    this.boostDb = 0,
+    this.eqOn = false,
+    this.eqPreset = -1,
+    this.eqLevels = const [],
+    this.bass = 0,
+    this.surround = 0,
+    this.skipSilence = false,
+    this.maxHeight = 0,
+  });
+
+  final EnhancePreset preset;
+  final double contrast; // used when preset == custom
+  final double brightness;
+  final double saturation;
+  final bool smartSound;
+  final int boostDb; // extra volume 0..12 dB
+  final bool eqOn;
+  final int eqPreset; // -1 = own band levels
+  final List<int> eqLevels; // millibel per band
+  final int bass; // 0..1000
+  final int surround; // 0..1000
+  final bool skipSilence;
+  final int maxHeight; // 0 = no limit (only matters for files with several picture sizes)
+
+  EnhanceValues get enhance => preset == EnhancePreset.custom ? EnhanceValues(contrast, brightness, saturation) : _presetValues[preset]!;
+
+  VideoFx copyWith({
+    EnhancePreset? preset,
+    double? contrast,
+    double? brightness,
+    double? saturation,
+    bool? smartSound,
+    int? boostDb,
+    bool? eqOn,
+    int? eqPreset,
+    List<int>? eqLevels,
+    int? bass,
+    int? surround,
+    bool? skipSilence,
+    int? maxHeight,
+  }) =>
+      VideoFx(
+        preset: preset ?? this.preset,
+        contrast: contrast ?? this.contrast,
+        brightness: brightness ?? this.brightness,
+        saturation: saturation ?? this.saturation,
+        smartSound: smartSound ?? this.smartSound,
+        boostDb: boostDb ?? this.boostDb,
+        eqOn: eqOn ?? this.eqOn,
+        eqPreset: eqPreset ?? this.eqPreset,
+        eqLevels: eqLevels ?? this.eqLevels,
+        bass: bass ?? this.bass,
+        surround: surround ?? this.surround,
+        skipSilence: skipSilence ?? this.skipSilence,
+        maxHeight: maxHeight ?? this.maxHeight,
+      );
+
+  Map<String, Object?> toJson() => {
+        'p': preset.name,
+        'c': contrast,
+        'b': brightness,
+        's': saturation,
+        'smart': smartSound,
+        'boost': boostDb,
+        'eq': eqOn,
+        'eqp': eqPreset,
+        'eql': eqLevels,
+        'bass': bass,
+        'surr': surround,
+        'skip': skipSilence,
+        'maxh': maxHeight,
+      };
+
+  static VideoFx fromJson(Object? raw) {
+    if (raw is! Map) return const VideoFx();
+    double d(String k, double lo, double hi) {
+      final v = raw[k];
+      return v is num ? v.toDouble().clamp(lo, hi) : 0.0;
+    }
+
+    int i(String k, int lo, int hi, [int def = 0]) {
+      final v = raw[k];
+      return v is num ? v.toInt().clamp(lo, hi) : def;
+    }
+
+    bool b(String k) => raw[k] == true;
+    final levels = raw['eql'];
+    return VideoFx(
+      preset: _enumByName(EnhancePreset.values, raw['p'], EnhancePreset.original),
+      contrast: d('c', -1, 1),
+      brightness: d('b', -1, 1),
+      saturation: d('s', -1, 1),
+      smartSound: b('smart'),
+      boostDb: i('boost', 0, 12),
+      eqOn: b('eq'),
+      eqPreset: i('eqp', -1, 50, -1),
+      eqLevels: levels is List ? [for (final x in levels) if (x is num) x.toInt()] : const [],
+      bass: i('bass', 0, 1000),
+      surround: i('surr', 0, 1000),
+      skipSilence: b('skip'),
+      maxHeight: i('maxh', 0, 8640),
+    );
+  }
+}
+
+/// One band of the phone's equalizer.
+class FxBand {
+  const FxBand({required this.freq, required this.min, required this.max, required this.level});
+
+  final int freq; // Hz
+  final int min; // millibel
+  final int max;
+  final int level;
+
+  String get label => freq >= 1000 ? '${(freq / 1000).toStringAsFixed(freq % 1000 == 0 ? 0 : 1)} kHz' : '$freq Hz';
+}
+
+int _smartGainMb(FxBand b) {
+  final f = b.freq;
+  final db = f < 120 ? 3.0 : (f < 500 ? 1.5 : (f < 2000 ? 1.0 : (f < 6000 ? 2.5 : 2.0)));
+  final mb = (db * 100).round();
+  return math.max(b.min, math.min(b.max, mb));
+}
+
+/// The sound settings in the form the native side wants (also used by the tests).
+/// "Smart sound" = a little more bass, clearer voices and treble, a little wider stereo and +4 dB of loudness,
+/// which makes old, quiet or dull recordings sound fuller.
+Map<String, Object?> buildAudioFx(VideoFx fx, List<FxBand> bands) {
+  var eqOn = fx.eqOn;
+  var preset = fx.eqPreset;
+  var levels = fx.eqLevels;
+  if (fx.smartSound) {
+    eqOn = true;
+    preset = -1;
+    levels = [for (final b in bands) _smartGainMb(b)];
+  }
+  final bass = fx.smartSound ? math.max(fx.bass, 250) : fx.bass;
+  final virt = fx.smartSound ? math.max(fx.surround, 300) : fx.surround;
+  final loud = math.max(0, math.min(1500, fx.boostDb * 100 + (fx.smartSound ? 400 : 0)));
+  return {'eq': eqOn, 'preset': preset, 'levels': levels, 'bass': bass, 'virt': virt, 'loud': loud};
+}
+
+/// 1 Mono, 2 Stereo, 6 5.1, 8 7.1
+String channelLabel(int channels) {
+  switch (channels) {
+    case 1:
+      return 'Mono';
+    case 2:
+      return 'Stereo';
+    case 6:
+      return '5.1';
+    case 8:
+      return '7.1';
+  }
+  return '$channels ch';
+}
+
+/// 4x5 colour matrix (row major, the offset column in 0..255) for contrast / brightness / saturation.
+/// Neutral values give the identity matrix. Used on the standard engine; the quality engine does the same natively.
+List<double> enhanceColorMatrix(EnhanceValues v) {
+  final sat = 1 + v.saturation;
+  const lr = 0.2126;
+  const lg = 0.7152;
+  const lb = 0.0722;
+  final k = 1 + v.contrast;
+  final shift = 128 * (1 - k) + v.brightness * 255;
+  List<double> row(double r, double g, double b) => [r * k, g * k, b * k, 0, shift];
+  return [
+    ...row((1 - sat) * lr + sat, (1 - sat) * lg, (1 - sat) * lb),
+    ...row((1 - sat) * lr, (1 - sat) * lg + sat, (1 - sat) * lb),
+    ...row((1 - sat) * lr, (1 - sat) * lg, (1 - sat) * lb + sat),
+    0, 0, 0, 1, 0,
+  ];
+}
+
+/// Picture size limits offered in the quality sheet: label -> (width, height); (0, 0) = no limit.
+const pictureLimits = <int, (int, int)>{
+  0: (0, 0),
+  2160: (3840, 2160),
+  1440: (2560, 1440),
+  1080: (1920, 1080),
+  720: (1280, 720),
+  480: (854, 480),
+};

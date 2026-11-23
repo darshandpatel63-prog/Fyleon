@@ -7,9 +7,11 @@ import android.app.usage.UsageStatsManager
 import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
+import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
@@ -27,6 +29,7 @@ import android.os.storage.StorageManager
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Rational
 import android.util.Size
 import android.view.WindowManager
 import android.webkit.MimeTypeMap
@@ -156,6 +159,27 @@ class MainActivity : AudioServiceActivity() {
                         result.success(false)
                     }
                 }
+                // ---- picture in picture ----
+                "enterPip" -> {
+                    try {
+                        if (Build.VERSION.SDK_INT >= 26) {
+                            val w = (call.argument<Int>("w") ?: 16).coerceAtLeast(1)
+                            val h = (call.argument<Int>("h") ?: 9).coerceAtLeast(1)
+                            val ratio = w.toDouble() / h.toDouble()
+                            val r = when {
+                                ratio > 2.39 -> Rational(239, 100)
+                                ratio < 0.4184 -> Rational(100, 239)
+                                else -> Rational(w, h)
+                            }
+                            val ok = enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(r).build())
+                            result.success(ok)
+                        } else {
+                            result.success(false)
+                        }
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
                 // ---- video player ----
                 "videoInfo" -> videoInfo(call.argument<String>("path"), result)
                 "videoThumb" -> videoThumb(call.argument<String>("path"), call.argument<Int>("width") ?: 320, result)
@@ -235,7 +259,17 @@ class MainActivity : AudioServiceActivity() {
                 else -> result.notImplemented()
             }
         }
+        // the quality video engine (Media3). If anything is wrong the Flutter side uses the standard player.
+        try {
+            Media3Engine.register(flutterEngine, this)
+        } catch (t: Throwable) {
+        }
         handleIntent(intent)
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        channel?.invokeMethod("pipChanged", mapOf("on" to isInPictureInPictureMode))
     }
 
     override fun onDestroy() {
@@ -704,11 +738,45 @@ class MainActivity : AudioServiceActivity() {
                         if (!software) anyHardware = true
                         if (info.name == picked) pickedSoftware = software
                     }
+                    // how big a picture can the decoders handle? (for 4K / 6K / 8K videos)
+                    var pickedMaxW = 0
+                    var pickedMaxH = 0
+                    var anyMaxW = 0
+                    var anyMaxH = 0
+                    var sizeOk = true
+                    if (isVideo) {
+                        for (info in list.codecInfos) {
+                            if (info.isEncoder) continue
+                            if (info.supportedTypes.none { it.equals(mime, ignoreCase = true) }) continue
+                            try {
+                                val vc = info.getCapabilitiesForType(mime).videoCapabilities
+                                if (vc != null) {
+                                    val mw = vc.supportedWidths.upper
+                                    val mh = vc.supportedHeights.upper
+                                    anyMaxW = maxOf(anyMaxW, mw)
+                                    anyMaxH = maxOf(anyMaxH, mh)
+                                    if (info.name == picked) {
+                                        pickedMaxW = mw
+                                        pickedMaxH = mh
+                                        val w = width.coerceAtLeast(16)
+                                        val h = height.coerceAtLeast(16)
+                                        sizeOk = vc.isSizeSupported(w, h) || vc.isSizeSupported(h, w)
+                                    }
+                                }
+                            } catch (e: Throwable) {
+                            }
+                        }
+                    }
                     out["supported"] = picked != null
                     out["name"] = picked
                     out["software"] = picked != null && pickedSoftware
                     out["hardware"] = anyHardware
                     out["decoders"] = names
+                    out["maxW"] = pickedMaxW
+                    out["maxH"] = pickedMaxH
+                    out["anyMaxW"] = anyMaxW
+                    out["anyMaxH"] = anyMaxH
+                    out["sizeOk"] = sizeOk
                 }
             } catch (e: Throwable) {
             }

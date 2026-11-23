@@ -160,7 +160,7 @@ ARCHIVE BROWSER
 
 ---
 
-### 5.3 Video player  (v1: `code written` in session 11, see HANDOVER.md; v2/v3 below still `planned`)
+### 5.3 Video player  (v1 device tested in session 14; v2 `code written` in session 15: see VIDEO_V2_PLAN.md; v3 `planned`)
 
 **Goal:** a dependable local player first, advanced network player later. (VLC / MX-class capability, original design.)
 

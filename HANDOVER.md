@@ -1,6 +1,6 @@
 # HANDOVER (read this first in every new chat)
 
-Last updated: 2026-11-17, end of session 14 (black screen root cause fixed; sessions 13, 12, 11, 10, 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
+Last updated: 2026-11-18, end of session 15 (video v2; sessions 14, 13, 12, 11, 10, 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
 
 ## Rules for the next session
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
@@ -212,6 +212,27 @@ Done:
 - Tests: `test/session8_test.dart` (toolbar layout, crop math, rotate/crop with the image package, apps filter, Dash helpers, loopback
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
+
+## Session 15: Video v2 (owner: "video works now; v2, 6K, better quality, better audio, delete the playback log, give me the v2 plan")
+Owner's test showed v1 works (the Stack fix of session 14). New: `VIDEO_V2_PLAN.md` (the complete plan: architecture, limits, quality, audio, UI, settings, test list, risks, roadmap). Code written, NOT compiled/run:
+- **Playback log deleted** (log lines, Copy button, status line, lifecycle log, their settings). Odd language tags such as "```" are hidden (`cleanLang`).
+- **Quality engine** = native Media3 ExoPlayer (`tool/templates/Media3Engine.kt`, copied by `patch_android.py`, dependency `androidx.media3:media3-exoplayer:1.5.1` ONLY so all media3 parts stay on one version).
+  Picture = native SurfaceView in a hybrid-composition platform view (TextureView only while a picture enhancement is on); Flutter draws the controls on top.
+  Both engines sit behind `FyController` (`lib/features/video/engine/`): `NativeFyController` (quality) and `VideoPlayerAdapter` (the v1 `video_player`, kept as safety net).
+  AUTOMATIC FALLBACK to the standard player at the same position when the quality engine is missing/fails, draws no first picture within 6 s, or reports an error while playing.
+  Setting Settings > Media > Video player > "Quality engine (recommended)", default on.
+- New in the player: **Sound & picture** sheet (audio track + picture stream choice, picture size limit, picture enhancement Original / Auto / Vivid / Cinema / Bright / Custom, Smart sound, volume boost up to +12 dB, equalizer with the phone's presets and bands, bass boost, surround feel, skip silence);
+  **subtitles inside the video** (text tracks); **Picture in picture** (More menu, Android 8+, `supportsPictureInPicture` added by the patch script, `pipChanged` event; no audio hand-over while PiP);
+  decoder **size check** (biggest picture each decoder can do -> notice for 6K/8K when the phone cannot) and HDR shown in details.
+  Enhancement on the standard engine = `ColorFiltered`; on the quality engine = GPU colour matrix on a TextureView.
+- Tests: `test/video_v2_test.dart` (colour matrix, smart sound, equalizer pass-through, tracks, languages, error texts, decoder sizes).
+- HONEST: real sharpening/denoise/AI upscaling, FFmpeg software decoders (DTS/TrueHD...), picture subtitles (PGS), audio delay, chapters are NOT included (plan section 12). 6K/8K depends on the phone's decoder.
+- First-build risks: Kotlin against Media3 1.5.1 (`Player.Listener`, `TrackSelectionOverride`, `Equalizer`/`BassBoost`/`Virtualizer`/`LoudnessEnhancer`), `PlatformViewFactory` signature, `engine.platformViewsController.registry`, `onPictureInPictureModeChanged`, Dart `PlatformViewLink`/`AndroidViewSurface`. Send the CI log if the build fails.
+
+## Next steps (session 15 view)
+1. Build debug, install, run the 10-point device list of `VIDEO_V2_PLAN.md` section 10 (screenshots of anything black / laggy / silent; "Video details" shows engine, decoder, biggest size).
+2. If the quality engine misbehaves on the phone: switch it off in settings (standard player = v1) and send the details screenshot.
+3. Then Gallery v1 (FULL_FEATURE_PLAN.md 5.4).
 
 ## Session 14: THE black video screen: found and fixed (owner sent the repo ZIP + the b45 debug APK)
 Checked first: the owner's repo = my code (only pubspec.lock differs: the CI added the session-8 packages), the APK b45 contains the session-13 code (status line, decoder check strings), so the black screen was NOT an old build.

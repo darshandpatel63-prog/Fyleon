@@ -185,11 +185,9 @@ Dialogue: 0,0:00:01.50,0:00:03.00,Default,,0,0,0,,{\i1}Hello{\i0}\Nworld, with c
       const d = VideoSettings();
       expect(d.immersive, isFalse);
       expect(d.orientation, OrientationMode.system);
-      expect(d.diagnostics, isTrue);
-      final back = VideoSettings.fromJson(d.copyWith(immersive: true, orientation: OrientationMode.landscape, diagnostics: false).toJson());
+      final back = VideoSettings.fromJson(d.copyWith(immersive: true, orientation: OrientationMode.landscape).toJson());
       expect(back.immersive, isTrue);
       expect(back.orientation, OrientationMode.landscape);
-      expect(back.diagnostics, isFalse);
       expect(VideoSettings.fromJson({'orient': 'auto'}).orientation, OrientationMode.auto);
       expect(VideoSettings.fromJson({'orient': 'zzz'}).orientation, OrientationMode.system);
     });
@@ -246,6 +244,15 @@ Dialogue: 0,0:00:01.50,0:00:03.00,Default,,0,0,0,,{\i1}Hello{\i0}\Nworld, with c
   });
 
   group('labels and messages', () {
+    test('odd language tags are hidden', () {
+      expect(cleanLang('gu'), 'gu');
+      expect(cleanLang('eng'), 'eng');
+      expect(cleanLang('pt-BR'), 'pt-BR');
+      expect(cleanLang('und'), isNull);
+      expect(cleanLang('```'), isNull);
+      expect(cleanLang(null), isNull);
+    });
+
     test('codec names and clock', () {
       expect(codecLabel('video/hevc'), 'H.265 (HEVC)');
       expect(codecLabel('audio/mp4a-latm'), 'AAC');

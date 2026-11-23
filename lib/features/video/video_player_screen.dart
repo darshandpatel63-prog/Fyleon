@@ -9,7 +9,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:path/path.dart' as p;
-import 'package:video_player/video_player.dart';
 
 import '../../core/native/native_bridge.dart';
 import '../../core/utils/format.dart';
@@ -20,9 +19,13 @@ import '../viewer/audio_engine.dart';
 import '../viewer/file_neighbors.dart';
 import '../viewer/viewer_chrome.dart';
 import '../viewer/viewer_prefs.dart';
+import 'engine/fy_controller.dart';
+import 'engine/fy_models.dart';
+import 'engine/native_engine.dart';
 import 'subtitle_parser.dart';
 import 'video_models.dart';
 import 'video_prefs.dart';
+import 'video_quality_sheet.dart';
 import 'video_settings_screen.dart';
 import 'video_thumbs.dart';
 
@@ -60,7 +63,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
   late VideoSettings _s = ref.read(videoSettingsProvider);
   late FileItem _item = widget.item;
 
-  VideoPlayerController? _c;
+  FyController? _c;
   VideoInfo? _info;
   String? _error;
   bool _loading = true;
@@ -111,14 +114,17 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
   Offset _tapAt = Offset.zero;
   double _speedBeforeLongPress = 1;
 
+  // engine
+  bool _forceStandard = false; // the quality engine failed once for this video: use the standard player
+  Duration? _resumeOverride;
+  Timer? _firstFrameTimer;
+  bool _pipRequested = false;
+
   // window changes we made (only these are undone on exit)
   bool _immersiveOn = false;
   bool _orientationTouched = false;
 
   // diagnostics + safety nets
-  final Stopwatch _openWatch = Stopwatch();
-  final DateTime _t0 = DateTime.now();
-  final List<String> _log = [];
   DecoderCheck? _decoder;
   String? _notice; // yellow banner: "no decoder", "software decoding", "no sound"...
   bool _stalled = false;
@@ -158,6 +164,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     WidgetsBinding.instance.addObserver(this);
     // no thumbnail / media work next to the player: it would fight the video decoder
     VideoThumbCache.paused = true;
+    NativeBridge.instance.pipActive.addListener(_onPip);
     if (_s.immersive) {
       _immersiveOn = true;
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -176,7 +183,9 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     _hudTimer?.cancel();
     _bannerTimer?.cancel();
     _watchdog?.cancel();
+    _firstFrameTimer?.cancel();
     _sleepTimer?.cancel();
+    NativeBridge.instance.pipActive.removeListener(_onPip);
     VideoThumbCache.paused = false;
     _audioPosSub?.cancel();
     _audioStateSub?.cancel();
@@ -197,10 +206,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _logAdd('app is now: ${state.name}');
     final c = _c;
     if (c == null) return;
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
+      if (_pipRequested || NativeBridge.instance.pipActive.value) return; // picture-in-picture keeps playing by itself
       if (!_audioMode && c.value.isPlaying) {
         if (ref.read(backgroundPlayProvider)) {
           _toAudio(auto: true);
@@ -273,7 +282,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     });
     _lastPos = Duration.zero;
     _lastProgress = DateTime.now();
-    await old?.dispose();
+    old?.dispose(); // (void: the engine is released in the background)
 
     if (item.size == 0) {
       setState(() {
@@ -283,34 +292,18 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
       return;
     }
 
-    final c = VideoPlayerController.file(File(item.path));
-    _openWatch
-      ..reset()
-      ..start();
-    _logAdd('open ${item.name} (${formatSize(item.size)})');
-    try {
-      await c.initialize();
-    } catch (e) {
-      _logAdd('open failed: $e');
-      await c.dispose();
-      final info = await NativeBridge.instance.videoInfo(item.path);
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _info = info;
-        _error = explainPlaybackError(info);
-      });
-      return;
-    }
+    final c = await _tryOpen(item);
+    if (c == null) return;
     if (!mounted) {
-      await c.dispose();
+      c.dispose();
       return;
     }
     _c = c;
-    _logAdd('opened in ${_openWatch.elapsedMilliseconds} ms: ${c.value.size.width.round()}x${c.value.size.height.round()}, ${formatClock(c.value.duration)}');
     c.addListener(_onTick);
+    c.fxInfo.addListener(() => _applyAudioFx(c));
     await c.setLooping(_repeat == VideoRepeat.one);
     await c.setPlaybackSpeed(_speed);
+    unawaited(_applyFx(c));
     _applyOrientation(c);
     _lastPlaying = false;
     _lastSaveSec = 0;
@@ -319,22 +312,24 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     unawaited(_afterOpen(item, c));
 
     // resume point
+    final override = _resumeOverride;
+    _resumeOverride = null;
     final record = _history.of(item.path);
-    final resume = record == null ? null : resumePoint(Duration(milliseconds: record.positionMs), c.value.duration);
-    if (resume != null && _s.resumeMode != ResumeMode.never) {
+    final resume = override ?? (record == null ? null : resumePoint(Duration(milliseconds: record.positionMs), c.value.duration));
+    if (resume != null && (override != null || _s.resumeMode != ResumeMode.never)) {
       var doResume = true;
-      if (_s.resumeMode == ResumeMode.ask) {
+      if (override == null && _s.resumeMode == ResumeMode.ask) {
         doResume = await _askResume(resume) ?? true;
       }
       if (doResume && mounted) {
         await c.seekTo(resume);
-        _showResumeBanner(resume);
+        if (override == null) _showResumeBanner(resume);
       }
     }
     if (!mounted) return;
     await c.play();
-    _logAdd('play');
     _startWatchdog();
+    _startFirstFrameGuard(c);
     _scheduleHide();
   }
 
@@ -361,7 +356,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     });
   }
 
-  Future<void> _afterOpen(FileItem item, VideoPlayerController c) async {
+  Future<void> _afterOpen(FileItem item, FyController c) async {
     // let the picture start first: no extra media work in the first moments
     await Future<void>.delayed(const Duration(milliseconds: 1500));
     if (!mounted || _item.path != item.path) return;
@@ -383,7 +378,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     }
   }
 
-  void _applyOrientation(VideoPlayerController c) {
+  void _applyOrientation(FyController c) {
     if (_s.orientation != OrientationMode.system) _orientationTouched = true;
     switch (_s.orientation) {
       case OrientationMode.system:
@@ -424,6 +419,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
       if (_stalled && mounted) setState(() => _stalled = false);
     }
     if (v.hasError && _error == null && mounted) {
+      if (c.isNative && !_forceStandard) {
+        _fallbackToStandard();
+        return;
+      }
       setState(() => _error = 'Playback stopped: ${v.errorDescription ?? 'unknown error'}');
       return;
     }
@@ -618,6 +617,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
         _subPath = path;
         _subOn = true;
       });
+      unawaited(_c?.disableTrack('text'));
       unawaited(_saveProgress());
     } catch (_) {
       if (!quiet) _toast('Could not read this subtitle file.');
@@ -670,8 +670,46 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
                   SwitchListTile(
                     title: const Text('Show subtitles'),
                     value: _subOn,
-                    onChanged: _cues.isEmpty ? null : (v) => both(() => _subOn = v),
+                    onChanged: (_cues.isEmpty && !(_c?.isNative ?? false)) ? null : (v) => both(() => _subOn = v),
                   ),
+                  if (_c != null && _c!.isNative)
+                    ListenableBuilder(
+                      listenable: _c!,
+                      builder: (context, _) {
+                        final texts = _c!.tracks.where((t) => t.type == 'text').toList();
+                        if (texts.isEmpty) return const SizedBox.shrink();
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Padding(padding: EdgeInsets.fromLTRB(20, 4, 20, 0), child: Text('Inside the video', style: TextStyle(fontWeight: FontWeight.w700))),
+                            for (final t in texts)
+                              ListTile(
+                                dense: true,
+                                leading: Icon(t.selected ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded),
+                                title: Text(t.describe()),
+                                onTap: () async {
+                                  await _c!.selectTrack(t);
+                                  setState(() {
+                                    _cues = [];
+                                    _subPath = null;
+                                    _subOn = true;
+                                  });
+                                  setSheet(() {});
+                                },
+                              ),
+                            ListTile(
+                              dense: true,
+                              leading: const Icon(Icons.subtitles_off_rounded),
+                              title: const Text('No subtitles inside the video'),
+                              onTap: () async {
+                                await _c!.disableTrack('text');
+                                setSheet(() {});
+                              },
+                            ),
+                          ],
+                        );
+                      },
+                    ),
                   if (_sidecars.isNotEmpty) ...[
                     const Padding(padding: EdgeInsets.fromLTRB(20, 4, 20, 0), child: Text('Found next to the video', style: TextStyle(fontWeight: FontWeight.w700))),
                     for (final path in _sidecars)
@@ -922,7 +960,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     _dragMode = 0;
   }
 
-  (double, double) _contentSize(VideoPlayerController c) {
+  (double, double) _contentSize(FyController c) {
     final vs = c.value.size;
     return displaySizeFor(_aspect,
         videoW: vs.width, videoH: vs.height, boxW: _box.width, boxH: _box.height, devicePixelRatio: MediaQuery.devicePixelRatioOf(context));
@@ -962,6 +1000,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     final scheme = Theme.of(context).colorScheme;
     String line(String a, String b) => '$a: $b';
     final rows = <String>[
+      line('Engine', _c == null ? '-' : (_c!.isNative ? 'Quality engine (Media3)' : 'Standard player')),
       line('Name', _item.name),
       line('Size', formatSize(_item.size)),
       line('Folder', p.dirname(_item.path)),
@@ -972,8 +1011,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
         if (i.fps != null) line('Frame rate', '${i.fps!.toStringAsFixed(1)} fps'),
         if (i.bitrate > 0) line('Bit rate', '${(i.bitrate / 1000000).toStringAsFixed(2)} Mbit/s'),
         for (final t in i.video) line('Video', '${codecLabel(t.mime)}${t.width != null ? '  ${t.width}x${t.height}' : ''}${t.fps != null ? '  ${t.fps!.toStringAsFixed(1)} fps' : ''}'),
-        for (final t in i.audio) line('Audio', '${codecLabel(t.mime)}${t.lang != null && t.lang != 'und' ? '  ${t.lang}' : ''}${t.channels != null ? '  ${t.channels} ch' : ''}${t.sampleRate != null ? '  ${t.sampleRate} Hz' : ''}'),
-        for (final t in i.text) line('Subtitle track', '${codecLabel(t.mime)}${t.lang != null && t.lang != 'und' ? '  ${t.lang}' : ''}'),
+        for (final t in i.audio) line('Audio', '${codecLabel(t.mime)}${cleanLang(t.lang) != null ? '  ${cleanLang(t.lang)}' : ''}${t.channels != null ? '  ${t.channels} ch' : ''}${t.sampleRate != null ? '  ${t.sampleRate} Hz' : ''}'),
+        for (final t in i.text) line('Subtitle track', '${codecLabel(t.mime)}${cleanLang(t.lang) != null ? '  ${cleanLang(t.lang)}' : ''}'),
       ] else
         'Stream details are not available for this file.',
       if (_decoder == null)
@@ -983,6 +1022,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
       else
         line('Video decoder', '${_decoder!.name} (${_decoder!.software ? 'software' : 'hardware'})'),
       if (_decoder != null && _decoder!.decoders.isNotEmpty) line('All decoders', _decoder!.decoders.join(', ')),
+      if (_decoder != null && _decoder!.anyMaxWidth > 0) line('Biggest picture this phone can decode', '${_decoder!.anyMaxWidth} x ${_decoder!.anyMaxHeight} (this codec)'),
+      if (_c != null) for (final tr in _c!.tracks.where((x) => x.hdr != null)) line('HDR', '${tr.hdr}'),
     ];
     showModalBottomSheet<void>(
       context: context,
@@ -998,21 +1039,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
               const Text('Video details', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
               const SizedBox(height: 10),
               for (final r in rows) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: SelectableText(r, style: TextStyle(color: scheme.onSurface, fontSize: 13.5))),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  const Expanded(child: Text('Playback log', style: TextStyle(fontWeight: FontWeight.w800))),
-                  TextButton.icon(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: _log.join('\n')));
-                      _toast('Log copied');
-                    },
-                    icon: const Icon(Icons.copy_rounded, size: 16),
-                    label: const Text('Copy'),
-                  ),
-                ],
-              ),
-              SelectableText(_log.isEmpty ? '-' : _log.join('\n'), style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12, height: 1.35)),
               if (i != null && i.text.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -1084,13 +1110,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     _scheduleHide();
   }
 
-  // ------------------------------------------------------------------ diagnostics + safety nets
-
-  void _logAdd(String m) {
-    final s = DateTime.now().difference(_t0).inMilliseconds / 1000;
-    _log.add('${s.toStringAsFixed(1)} s  $m');
-    if (_log.length > 150) _log.removeAt(0);
-  }
+  // ------------------------------------------------------------------ decoder notices + safety nets
 
   /// Is there a decoder for the picture and for the sound? Tells the owner in plain words instead of a black screen.
   Future<void> _checkDecoders(FileItem item, VideoInfo? info) async {
@@ -1103,9 +1123,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
       final dc = await NativeBridge.instance.decoderCheck(v.mime, width: w, height: h);
       if (!mounted || _item.path != item.path) return;
       setState(() => _decoder = dc);
-      _logAdd('video ${codecLabel(v.mime)} ${w}x$h: ${dc == null ? 'check failed' : (dc.supported ? '${dc.name} (${dc.software ? 'software' : 'hardware'})' : 'NO decoder')}');
       if (dc != null && !dc.supported) {
         notes.add('This phone has no decoder for ${codecLabel(v.mime)}, so the picture may stay black. Try "Open with another app".');
+      } else if (dc != null && !dc.sizeSupported && dc.maxWidth > 0) {
+        notes.add('This video is ${w}x$h, but this phone\'s ${codecLabel(v.mime)} decoder handles up to ${dc.maxWidth}x${dc.maxHeight}. It may not play or may stutter.');
       } else if (dc != null && dc.software && math.max(w, h) >= 1280) {
         notes.add('This ${codecLabel(v.mime)} video is decoded by software (no hardware decoder). It can lag and heat the phone.');
       }
@@ -1115,7 +1136,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
       if (!seen.add(a.mime)) continue;
       final dc = await NativeBridge.instance.decoderCheck(a.mime, video: false);
       if (!mounted || _item.path != item.path) return;
-      _logAdd('audio ${codecLabel(a.mime)}: ${dc == null ? 'check failed' : (dc.supported ? dc.name : 'NO decoder')}');
       if (dc != null && !dc.supported) {
         notes.add('No sound: this phone cannot decode ${codecLabel(a.mime)} audio.');
       }
@@ -1132,40 +1152,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
       if (c == null || !mounted || _audioMode || _stalled) return;
       final v = c.value;
       if (v.isPlaying && !v.isBuffering && DateTime.now().difference(_lastProgress) > const Duration(seconds: 6)) {
-        _logAdd('stalled: the position did not move for 6 s');
         setState(() => _stalled = true);
       }
     });
   }
 
   Future<void> _retry() async {
-    _logAdd('retry');
     await _open(_item);
-  }
-
-  /// Always-visible status line: if you can read this, Flutter is drawing; if the picture is black the problem is the video surface.
-  Widget _diagLayer() {
-    return Positioned(
-      left: 6,
-      bottom: 0,
-      child: SafeArea(
-        child: IgnorePointer(
-          child: ValueListenableBuilder<Duration>(
-            valueListenable: _pos,
-            builder: (context, pos, _) {
-              final c = _c;
-              final size = c == null ? '' : '${c.value.size.width.round()}x${c.value.size.height.round()}';
-              final state = _audioMode ? 'audio-only' : (_isPlaying ? 'playing' : 'paused');
-              return Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.55), borderRadius: BorderRadius.circular(6)),
-                child: Text('$state  ${formatClock(pos)}  $size', style: const TextStyle(color: Colors.white70, fontSize: 10)),
-              );
-            },
-          ),
-        ),
-      ),
-    );
   }
 
   Widget _noticeLayer() {
@@ -1289,6 +1282,111 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     _scheduleHide();
   }
 
+  // ------------------------------------------------------------------ engine, quality, PiP
+
+  /// Opens the video with the quality engine (when wanted) or the standard one. null = it failed (the error screen is shown).
+  Future<FyController?> _tryOpen(FileItem item) async {
+    try {
+      return await openController(item.path, preferQuality: _s.qualityEngine && !_forceStandard);
+    } catch (e) {
+      final info = await NativeBridge.instance.videoInfo(item.path);
+      if (!mounted) return null;
+      setState(() {
+        _loading = false;
+        _info = info;
+        _error = explainPlaybackError(info);
+      });
+      return null;
+    }
+  }
+
+  /// A black picture cannot be seen from Dart, but the quality engine says when the first picture was drawn.
+  void _startFirstFrameGuard(FyController c) {
+    _firstFrameTimer?.cancel();
+    if (!c.isNative) return;
+    _firstFrameTimer = Timer(const Duration(seconds: 6), () {
+      if (!mounted || _c != c || _audioMode) return;
+      if (c.value.size.width > 0 && !c.value.renderedFirstFrame && c.value.isPlaying) _fallbackToStandard();
+    });
+  }
+
+  /// The quality engine did not start or stopped: continue with the standard player at the same place.
+  Future<void> _fallbackToStandard() async {
+    if (_forceStandard) return;
+    _forceStandard = true;
+    _resumeOverride = _pos.value;
+    _toast('Switching to the standard player');
+    await _open(_item);
+  }
+
+  Future<void> _applyFx(FyController c) async {
+    final fx = _s.fx;
+    final e = fx.enhance;
+    await c.setEnhance(e.contrast, e.brightness, e.saturation);
+    await c.setSkipSilence(fx.skipSilence);
+    final lim = pictureLimits[fx.maxHeight] ?? (0, 0);
+    await c.setMaxVideoSize(lim.$1, lim.$2);
+    _applyAudioFx(c);
+  }
+
+  void _applyAudioFx(FyController c) {
+    if (!c.isNative || _c != c) return;
+    c.setAudioFx(buildAudioFx(_s.fx, c.fxInfo.value?.bands ?? const []));
+  }
+
+  void _openQuality() {
+    final c = _c;
+    if (c == null) return;
+    _hideTimer?.cancel();
+    showQualitySheet(
+      context,
+      controller: c,
+      fx: _s.fx,
+      onChanged: (fx) async {
+        await ref.read(videoSettingsProvider.notifier).update((s) => s.copyWith(fx: fx));
+        if (!mounted) return;
+        setState(() => _s = ref.read(videoSettingsProvider));
+        _applyFx(c);
+      },
+      onUseQualityEngine: () async {
+        await ref.read(videoSettingsProvider.notifier).update((s) => s.copyWith(qualityEngine: true));
+        _forceStandard = false;
+        NativeFyController.unavailable = false;
+        if (!mounted) return;
+        setState(() => _s = ref.read(videoSettingsProvider));
+        Navigator.of(context).pop();
+        _resumeOverride = _pos.value;
+        _open(_item);
+      },
+    ).whenComplete(_scheduleHide);
+  }
+
+  Future<void> _enterPip() async {
+    final c = _c;
+    if (c == null || _audioMode) return;
+    final s = c.value.size;
+    _pipRequested = true;
+    final ok = await NativeBridge.instance.enterPip(s.width.round().clamp(1, 100000), s.height.round().clamp(1, 100000));
+    if (!ok) {
+      _pipRequested = false;
+      _toast('Picture in picture is not available on this phone.');
+    }
+  }
+
+  void _onPip() {
+    if (!mounted) return;
+    final on = NativeBridge.instance.pipActive.value;
+    setState(() {
+      if (on) {
+        _controls = false;
+      } else {
+        _pipRequested = false;
+        _controls = true;
+      }
+    });
+    if (!on) _scheduleHide();
+  }
+
   // ------------------------------------------------------------------ build
 
   @override
@@ -1330,7 +1428,6 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
             _hudLayer(),
             _resumeBanner(),
             _noticeLayer(),
-            if (_s.diagnostics) _diagLayer(),
             if (_ended)
               Center(
                 child: IconButton.filled(
@@ -1347,11 +1444,16 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     );
   }
 
-  Widget _picture(VideoPlayerController c) {
+  Widget _picture(FyController c) {
     final vs = c.value.size;
     final (dw, dh) = displaySizeFor(_aspect,
         videoW: vs.width, videoH: vs.height, boxW: _box.width, boxH: _box.height, devicePixelRatio: MediaQuery.devicePixelRatioOf(context));
-    final video = SizedBox(width: dw, height: dh, child: VideoPlayer(c));
+    Widget picture = c.buildView();
+    final fxv = _s.fx.enhance;
+    if (!c.isNative && !fxv.isNeutral) {
+      picture = ColorFiltered(colorFilter: ColorFilter.matrix(enhanceColorMatrix(fxv)), child: picture);
+    }
+    final video = SizedBox(width: dw, height: dh, child: picture);
     // normal case: nothing around the picture (no clip, no transform) = the lightest and safest path
     if (_zoom <= 1.001 && _panX == 0 && _panY == 0) return Center(child: video);
     return ClipRect(
@@ -1389,19 +1491,26 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
   }
 
   Widget _subtitleLayer() {
-    if (!_subOn || _cues.isEmpty) return const SizedBox.shrink();
+    final engineC = _c;
+    final embedded = engineC != null && engineC.isNative;
+    if (!_subOn || (_cues.isEmpty && !embedded)) return const SizedBox.shrink();
     final color = Color(subtitleColors[_s.subColor.clamp(0, subtitleColors.length - 1)]);
     return Positioned(
       left: 24,
       right: 24,
       bottom: 0,
       child: IgnorePointer(
-        child: ValueListenableBuilder<Duration>(
-          valueListenable: _pos,
-          builder: (context, pos, _) {
-            final active = cuesAt(_cues, pos, delay: Duration(milliseconds: _subDelayMs));
-            if (active.isEmpty) return const SizedBox.shrink();
-            final text = active.map((c) => c.text).join('\n');
+        child: ListenableBuilder(
+          listenable: Listenable.merge([_pos, if (embedded) engineC.cueText]),
+          builder: (context, _) {
+            final String text;
+            if (_cues.isNotEmpty) {
+              final active = cuesAt(_cues, _pos.value, delay: Duration(milliseconds: _subDelayMs));
+              text = active.map((c) => c.text).join('\n');
+            } else {
+              text = engineC?.cueText.value ?? '';
+            }
+            if (text.isEmpty) return const SizedBox.shrink();
             final size = _s.subSize.toDouble();
             final fill = TextStyle(fontSize: size, height: 1.25, fontWeight: FontWeight.w600, color: color);
             final stroke = TextStyle(
@@ -1722,6 +1831,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
                             _btn(Icons.screen_rotation_rounded, 'Rotate', _rotate),
                             _btn(_repeat == VideoRepeat.one ? Icons.repeat_one_rounded : Icons.repeat_rounded, 'Repeat', _cycleRepeat, on: _repeat != VideoRepeat.off),
                             _btn(Icons.shuffle_rounded, 'Shuffle', _toggleShuffle, on: _shuffle),
+                            _btn(Icons.graphic_eq_rounded, 'Sound & picture', _openQuality, on: !_s.fx.enhance.isNeutral || _s.fx.smartSound),
                             _btn(_audioMode ? Icons.videocam_rounded : Icons.headphones_rounded, _audioMode ? 'Show video' : 'Audio only (plays in the background)', () => _audioMode ? _toVideo() : _toAudio(auto: false), on: _audioMode),
                             PopupMenuButton<String>(
                               tooltip: 'More',
@@ -1735,6 +1845,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
                                     _showQueue();
                                   case 'settings':
                                     _openSettings();
+                                  case 'pip':
+                                    _enterPip();
                                   case 'sleep':
                                     _sleepDialog();
                                   case 'frame_next':
@@ -1746,6 +1858,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
                               itemBuilder: (context) => const [
                                 PopupMenuItem(value: 'info', child: Text('Video details')),
                                 PopupMenuItem(value: 'queue', child: Text('Playlist (this folder)')),
+                                PopupMenuItem(value: 'pip', child: Text('Picture in picture')),
                                 PopupMenuItem(value: 'sleep', child: Text('Sleep timer')),
                                 PopupMenuItem(value: 'frame_prev', child: Text('Previous frame')),
                                 PopupMenuItem(value: 'frame_next', child: Text('Next frame')),
@@ -1766,7 +1879,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     );
   }
 
-  Widget _seekBar(VideoPlayerController c) {
+  Widget _seekBar(FyController c) {
     return ListenableBuilder(
       listenable: Listenable.merge([_pos, _scrub]),
       builder: (context, _) {
