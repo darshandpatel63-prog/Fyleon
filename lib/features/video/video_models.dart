@@ -6,6 +6,24 @@ import 'package:path/path.dart' as p;
 
 enum ResumeMode { ask, auto, never }
 
+/// Quick tool row (video v3): default row, every known tool id (see video_tools.dart for icons and names).
+const defaultVideoTools = <String>['fx', 'speed', 'shot', 'bg', 'rotate', 'mute', 'ab', 'night', 'mirror', 'sleep'];
+const allVideoToolIds = <String>['fx', 'speed', 'shot', 'bg', 'rotate', 'mute', 'ab', 'night', 'mirror', 'vflip', 'sleep', 'pip', 'shuffle', 'repeat', 'queue'];
+
+/// After a video ended, does the "Play again" button stay? Only while the position is still at the very end.
+/// Seeking / dragging back (more than half a second) leaves the ended state (session 16 bug fix).
+bool replayStillShown(Duration target, Duration duration) =>
+    duration > Duration.zero && target >= duration - const Duration(milliseconds: 500);
+
+/// Unknown ids dropped, duplicates removed, order kept.
+List<String> cleanToolIds(List<String> ids) {
+  final out = <String>[];
+  for (final id in ids) {
+    if (allVideoToolIds.contains(id) && !out.contains(id)) out.add(id);
+  }
+  return out;
+}
+
 /// system = do not touch the phone's rotation at all (default); auto = follow the video's shape.
 enum OrientationMode { system, auto, sensor, landscape, portrait }
 
@@ -71,6 +89,9 @@ class VideoSettings {
     this.immersive = false,
     this.qualityEngine = true,
     this.fx = const VideoFx(),
+    this.autoPip = true,
+    this.quickBar = true,
+    this.tools = defaultVideoTools,
   });
 
   final int skipSeconds;
@@ -109,6 +130,15 @@ class VideoSettings {
   /// Picture enhancement and sound effects.
   final VideoFx fx;
 
+  /// Home pressed while a video plays -> keep playing in a small window in the video's own shape (MX Player style).
+  final bool autoPip;
+
+  /// Show the quick tool row under the top bar.
+  final bool quickBar;
+
+  /// Tool ids of the quick row, in order (see video_tools.dart).
+  final List<String> tools;
+
   VideoSettings copyWith({
     int? skipSeconds,
     ResumeMode? resumeMode,
@@ -137,6 +167,9 @@ class VideoSettings {
     bool? immersive,
     bool? qualityEngine,
     VideoFx? fx,
+    bool? autoPip,
+    bool? quickBar,
+    List<String>? tools,
   }) =>
       VideoSettings(
         skipSeconds: skipSeconds ?? this.skipSeconds,
@@ -166,6 +199,9 @@ class VideoSettings {
         immersive: immersive ?? this.immersive,
         qualityEngine: qualityEngine ?? this.qualityEngine,
         fx: fx ?? this.fx,
+        autoPip: autoPip ?? this.autoPip,
+        quickBar: quickBar ?? this.quickBar,
+        tools: tools ?? this.tools,
       );
 
   Map<String, Object?> toJson() => {
@@ -196,6 +232,9 @@ class VideoSettings {
         'imm': immersive,
         'qeng': qualityEngine,
         'fx': fx.toJson(),
+        'pip': autoPip,
+        'qbar': quickBar,
+        'tools': tools,
       };
 
   static VideoSettings fromJson(Object? raw) {
@@ -240,6 +279,9 @@ class VideoSettings {
       immersive: b('imm', d.immersive),
       qualityEngine: b('qeng', d.qualityEngine),
       fx: VideoFx.fromJson(raw['fx']),
+      autoPip: b('pip', d.autoPip),
+      quickBar: b('qbar', d.quickBar),
+      tools: raw['tools'] is List ? cleanToolIds((raw['tools'] as List).whereType<String>().toList()) : d.tools,
     );
   }
 }

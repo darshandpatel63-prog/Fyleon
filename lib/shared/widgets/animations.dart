@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/perf/power_manager.dart';
+
 /// Fade + slight slide for list items (staggered by index).
 class FadeSlideIn extends StatelessWidget {
   const FadeSlideIn({super.key, required this.index, required this.child});
@@ -9,6 +11,8 @@ class FadeSlideIn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Battery saver / "Remove animations": items simply appear (less work while scrolling)
+    if (PowerManager.instance.lite.value || MediaQuery.disableAnimationsOf(context)) return child;
     final delay = index.clamp(0, 8) * 40;
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
@@ -24,9 +28,10 @@ class FadeSlideIn extends StatelessWidget {
 }
 
 Route<T> fadeSlideRoute<T>(Widget page) {
+  final lite = PowerManager.instance.lite.value;
   return PageRouteBuilder<T>(
-    transitionDuration: const Duration(milliseconds: 420),
-    reverseTransitionDuration: const Duration(milliseconds: 300),
+    transitionDuration: lite ? const Duration(milliseconds: 120) : const Duration(milliseconds: 420),
+    reverseTransitionDuration: lite ? const Duration(milliseconds: 100) : const Duration(milliseconds: 300),
     pageBuilder: (context, animation, secondaryAnimation) => page,
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
       final curved = CurvedAnimation(parent: animation, curve: Curves.easeOutQuart, reverseCurve: Curves.easeInCubic);

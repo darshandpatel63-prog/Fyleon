@@ -327,9 +327,12 @@ class _DashTransferScreenState extends ConsumerState<DashTransferScreen> {
           if (pr.fileSize > 0 && pr.fileBytes >= pr.fileSize) _doneIdx.add(pr.fileIndex);
         });
       });
+      // keep received files in the phone's Download/Fyleon folder (not only inside Fyleon)
+      final (kept, shownDir) = await dashPublish(saved, _dir);
       if (!mounted) return;
       setState(() {
-        _saved = saved;
+        _saved = kept;
+        _dir = shownDir;
         _finished = true;
       });
     } catch (e) {

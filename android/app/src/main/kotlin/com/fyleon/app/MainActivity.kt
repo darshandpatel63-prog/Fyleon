@@ -8,6 +8,17 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.app.PictureInPictureParams
+import android.app.PendingIntent
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.ContentValues
+import android.content.IntentFilter
+import android.graphics.drawable.Icon
+import android.media.MediaScannerConnection
+import android.os.Environment
+import android.os.PowerManager
+import androidx.annotation.RequiresApi
+import androidx.core.content.ContextCompat
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -65,6 +76,16 @@ class MainActivity : AudioServiceActivity() {
     private var multicastLock: WifiManager.MulticastLock? = null
 
     private val reqClearCache = 4711
+
+    // ---- picture in picture: auto on Home (like MX Player) + play / previous / next buttons in the small window
+    private val pipActionName = "com.fyleon.app.PIP_CONTROL"
+    private var pipAuto = false
+    private var pipPlaying = false
+    private var pipW = 16
+    private var pipH = 9
+    private var pipHasPrev = false
+    private var pipHasNext = false
+    private var pipReceiver: BroadcastReceiver? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -165,17 +186,72 @@ class MainActivity : AudioServiceActivity() {
                         if (Build.VERSION.SDK_INT >= 26) {
                             val w = (call.argument<Int>("w") ?: 16).coerceAtLeast(1)
                             val h = (call.argument<Int>("h") ?: 9).coerceAtLeast(1)
-                            val ratio = w.toDouble() / h.toDouble()
-                            val r = when {
-                                ratio > 2.39 -> Rational(239, 100)
-                                ratio < 0.4184 -> Rational(100, 239)
-                                else -> Rational(w, h)
-                            }
-                            val ok = enterPictureInPictureMode(PictureInPictureParams.Builder().setAspectRatio(r).build())
+                            pipW = w
+                            pipH = h
+                            val ok = enterPictureInPictureMode(buildPipParams())
                             result.success(ok)
                         } else {
                             result.success(false)
                         }
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
+                "setPip" -> {
+                    pipAuto = call.argument<Boolean>("auto") == true
+                    pipPlaying = call.argument<Boolean>("playing") == true
+                    pipW = (call.argument<Int>("w") ?: 16).coerceAtLeast(1)
+                    pipH = (call.argument<Int>("h") ?: 9).coerceAtLeast(1)
+                    pipHasPrev = call.argument<Boolean>("prev") == true
+                    pipHasNext = call.argument<Boolean>("next") == true
+                    var ok = false
+                    if (Build.VERSION.SDK_INT >= 26 && hasPipFeature()) {
+                        try {
+                            setPictureInPictureParams(buildPipParams())
+                            ok = true
+                        } catch (e: Exception) {
+                        }
+                    }
+                    result.success(ok)
+                }
+                // ---- public copies (files must survive when Fyleon is uninstalled) ----
+                "saveToDownloads" -> {
+                    val path = call.argument<String>("path")
+                    val sub = call.argument<String>("sub") ?: "Fyleon"
+                    pool.execute {
+                        val out = try {
+                            if (path == null) null else publishToDownloads(File(path), sub)
+                        } catch (e: Exception) {
+                            null
+                        }
+                        runOnUiThread { result.success(out) }
+                    }
+                }
+                "scanFiles" -> {
+                    try {
+                        val list = call.argument<List<String>>("paths") ?: emptyList()
+                        if (list.isNotEmpty()) MediaScannerConnection.scanFile(this, list.toTypedArray(), null, null)
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
+                "videoFrame" -> {
+                    val path = call.argument<String>("path")
+                    val ms = call.argument<Number>("ms")?.toLong() ?: 0L
+                    infoPool.execute {
+                        val out = try {
+                            if (path == null) null else saveVideoFrame(path, ms)
+                        } catch (e: Throwable) {
+                            null
+                        }
+                        runOnUiThread { result.success(out) }
+                    }
+                }
+                "isPowerSave" -> {
+                    try {
+                        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+                        result.success(pm.isPowerSaveMode)
                     } catch (e: Exception) {
                         result.success(false)
                     }
@@ -259,6 +335,20 @@ class MainActivity : AudioServiceActivity() {
                 else -> result.notImplemented()
             }
         }
+        // buttons inside the picture-in-picture window
+        try {
+            if (pipReceiver == null) {
+                val r = object : BroadcastReceiver() {
+                    override fun onReceive(c: Context?, i: Intent?) {
+                        val cmd = i?.getStringExtra("c") ?: return
+                        channel?.invokeMethod("pipControl", mapOf("c" to cmd))
+                    }
+                }
+                ContextCompat.registerReceiver(this, r, IntentFilter(pipActionName), ContextCompat.RECEIVER_NOT_EXPORTED)
+                pipReceiver = r
+            }
+        } catch (t: Throwable) {
+        }
         // the quality video engine (Media3). If anything is wrong the Flutter side uses the standard player.
         try {
             Media3Engine.register(flutterEngine, this)
@@ -272,9 +362,160 @@ class MainActivity : AudioServiceActivity() {
         channel?.invokeMethod("pipChanged", mapOf("on" to isInPictureInPictureMode))
     }
 
+    // Android 8-11: Home pressed while a video plays -> small window (Android 12+ does this itself with setAutoEnterEnabled)
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= 26 && Build.VERSION.SDK_INT <= 30 && pipAuto && pipPlaying && hasPipFeature()) {
+            try {
+                if (!isInPictureInPictureMode) enterPictureInPictureMode(buildPipParams())
+            } catch (e: Exception) {
+            }
+        }
+    }
+
+    private fun hasPipFeature(): Boolean =
+        Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun pipRational(w: Int, h: Int): Rational {
+        val ratio = w.toDouble() / h.toDouble()
+        return when {
+            ratio > 2.39 -> Rational(239, 100)
+            ratio < 0.4184 -> Rational(100, 239)
+            else -> Rational(w, h)
+        }
+    }
+
+    @RequiresApi(26)
+    private fun pipAction(cmd: String, icon: Int, title: String, req: Int, enabled: Boolean): RemoteAction {
+        val i = Intent(pipActionName).setPackage(packageName).putExtra("c", cmd)
+        val pi = PendingIntent.getBroadcast(this, req, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val a = RemoteAction(Icon.createWithResource(this, icon), title, title, pi)
+        a.isEnabled = enabled
+        return a
+    }
+
+    @RequiresApi(26)
+    private fun buildPipParams(): PictureInPictureParams {
+        val b = PictureInPictureParams.Builder().setAspectRatio(pipRational(pipW, pipH))
+        val actions = ArrayList<RemoteAction>()
+        actions.add(pipAction("prev", android.R.drawable.ic_media_previous, "Previous", 31, pipHasPrev))
+        if (pipPlaying) {
+            actions.add(pipAction("pause", android.R.drawable.ic_media_pause, "Pause", 32, true))
+        } else {
+            actions.add(pipAction("play", android.R.drawable.ic_media_play, "Play", 32, true))
+        }
+        actions.add(pipAction("next", android.R.drawable.ic_media_next, "Next", 33, pipHasNext))
+        val max = try {
+            maxNumPictureInPictureActions
+        } catch (e: Exception) {
+            3
+        }
+        b.setActions(if (actions.size > max) ArrayList(actions.subList(0, max.coerceAtLeast(0))) else actions)
+        if (Build.VERSION.SDK_INT >= 31) {
+            b.setAutoEnterEnabled(pipAuto && pipPlaying)
+            b.setSeamlessResizeEnabled(true)
+        }
+        return b.build()
+    }
+
+    // ------------------------------------------------------------------ public copies
+
+    private fun safeMime(path: String): String {
+        val m = mimeOf(path)
+        return if (m == "*/*") "application/octet-stream" else m
+    }
+
+    /** Copies [src] to Download/<sub>/ (MediaStore on Android 10+, no permission needed). Returns the new file path, or null. */
+    private fun publishToDownloads(src: File, sub: String): String? {
+        if (!src.exists() || !src.isFile) return null
+        val cleanSub = sub.trim('/').ifEmpty { "Fyleon" }
+        if (Build.VERSION.SDK_INT >= 29) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, src.name)
+                put(MediaStore.MediaColumns.MIME_TYPE, safeMime(src.absolutePath))
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + cleanSub)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+            try {
+                val out = contentResolver.openOutputStream(uri) ?: throw IllegalStateException("no stream")
+                out.use { o -> src.inputStream().use { it.copyTo(o) } }
+                val done = ContentValues()
+                done.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                contentResolver.update(uri, done, null, null)
+            } catch (e: Exception) {
+                try {
+                    contentResolver.delete(uri, null, null)
+                } catch (x: Exception) {
+                }
+                return null
+            }
+            var real: String? = null
+            try {
+                @Suppress("DEPRECATION")
+                contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
+                    if (c.moveToFirst()) real = c.getString(0)
+                }
+            } catch (e: Exception) {
+            }
+            return real ?: (Environment.getExternalStorageDirectory().absolutePath + "/" + Environment.DIRECTORY_DOWNLOADS + "/" + cleanSub + "/" + src.name)
+        }
+        @Suppress("DEPRECATION")
+        val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), cleanSub)
+        dir.mkdirs()
+        var target = File(dir, src.name)
+        var n = 1
+        while (target.exists() && n < 10000) {
+            target = File(dir, src.nameWithoutExtension + " (" + n + ")" + (if (src.extension.isEmpty()) "" else "." + src.extension))
+            n++
+        }
+        src.copyTo(target)
+        MediaScannerConnection.scanFile(this, arrayOf(target.absolutePath), null, null)
+        return target.absolutePath
+    }
+
+    /** Video screenshot: the frame at [ms] saved as PNG in Pictures/Fyleon. Returns the path, or null. */
+    private fun saveVideoFrame(path: String, ms: Long): String? {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(path)
+            val bmp = r.getFrameAtTime(ms * 1000L, MediaMetadataRetriever.OPTION_CLOSEST) ?: return null
+            val name = "Fyleon_" + File(path).nameWithoutExtension.take(40) + "_" + System.currentTimeMillis() + ".png"
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "image/png")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Fyleon")
+                }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+                contentResolver.openOutputStream(uri)?.use { o -> bmp.compress(Bitmap.CompressFormat.PNG, 100, o) }
+                bmp.recycle()
+                return Environment.DIRECTORY_PICTURES + "/Fyleon/" + name
+            }
+            @Suppress("DEPRECATION")
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Fyleon")
+            dir.mkdirs()
+            val f = File(dir, name)
+            FileOutputStream(f).use { o -> bmp.compress(Bitmap.CompressFormat.PNG, 100, o) }
+            bmp.recycle()
+            MediaScannerConnection.scanFile(this, arrayOf(f.absolutePath), null, null)
+            return f.absolutePath
+        } finally {
+            try {
+                r.release()
+            } catch (e: Exception) {
+            }
+        }
+    }
+
     override fun onDestroy() {
         try {
             setMulticastLock(false)
+        } catch (e: Exception) {
+        }
+        try {
+            pipReceiver?.let { unregisterReceiver(it) }
+            pipReceiver = null
         } catch (e: Exception) {
         }
         super.onDestroy()
@@ -841,10 +1082,25 @@ class MainActivity : AudioServiceActivity() {
 
         // handled once (a screen rotation must not import the file again)
         intent.action = null
+        // "Share" / "Send to" Fyleon = the user hands the file over: keep a real copy in Download/Fyleon/Shared,
+        // so it is in the phone's storage and stays when Fyleon is uninstalled (was: only in Fyleon's cache).
+        // "Open with" (VIEW) only views the file: that copy stays in the cache.
+        val keep = action == Intent.ACTION_SEND || action == Intent.ACTION_SEND_MULTIPLE
 
         Thread {
             for (uri in uris.distinct()) {
-                val path = copyToCache(uri)
+                var path = copyToCache(uri)
+                if (path != null && keep && uri.scheme != "file") {
+                    try {
+                        val cached = File(path)
+                        val pub = publishToDownloads(cached, "Fyleon/Shared")
+                        if (pub != null && File(pub).canRead()) {
+                            cached.delete()
+                            path = pub
+                        }
+                    } catch (e: Exception) {
+                    }
+                }
                 if (path != null) {
                     synchronized(ready) { ready.add(path) }
                 }

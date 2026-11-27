@@ -70,6 +70,16 @@ Legend: [x] done in code (untested on device) | [ ] planned
 - [x] Playback log and status line removed
 - [ ] v2.1: sharpen / denoise, FFmpeg decoders, picture subtitles, audio delay, chapters; v3: network streams, casting, trim tools
 
+## Session 16: Video v3 + preview first + battery (code written, awaiting compile + device test) - see VIDEO_V3_PLAN.md
+- Replay button bug fixed (seeking back after the end now removes it; never two centre buttons)
+- MX-style quick tools row + Customise tools: mute, A-B repeat, night mode, mirror, vertical flip, screenshot (Pictures/Fyleon), speed sheet,
+  background play, rotate, sleep, pop-up, shuffle, loop, playlist, equalizer
+- Pop-up window on Home (auto picture-in-picture in the video's own shape) with previous / play-pause / next buttons
+- Interstitial after leaving the player (capped, remote keys) - MONETIZATION.md
+- Settings > "Open as preview": HTML / SVG / Markdown open as the preview first (per type + "all" switch), with a Code button on the preview
+- Files shared TO Fyleon ("Share" / "Send to") and files received with Dash are kept in the phone's Download/Fyleon (Shared) folder (MediaStore)
+- Battery saver (Auto / On / Off), smaller image memory, no polling thumbnails, no thumbnail work in the background
+
 ## Ideas taken from other file managers
 (From general knowledge of Google Files, Xiaomi/MIUI, Samsung My Files, Oppo/Realme (ColorOS), iOS Files, Windows Explorer,
 macOS Finder, Linux file managers. Own UI and names; nothing copied.)

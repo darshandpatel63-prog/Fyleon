@@ -1,8 +1,12 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../files/domain/file_item.dart';
 import '../files/domain/file_kind.dart';
+import '../../core/utils/platform_utils.dart';
+import '../preview/preview_prefs.dart';
+import '../preview/preview_screen.dart';
 import 'apk_screen.dart';
 import 'archive_viewer.dart';
 import 'epub_viewer.dart';
@@ -16,13 +20,17 @@ import 'text_viewer.dart';
 import 'unsupported_viewer.dart';
 
 /// Picks the right viewer for a file. Add new viewers here.
-class ViewerScreen extends StatelessWidget {
+class ViewerScreen extends ConsumerWidget {
   const ViewerScreen({super.key, required this.item});
 
   final FileItem item;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Settings > Open as preview: HTML / SVG / Markdown can open as the finished page first (with a Code button)
+    if ((isAndroid || isIOS) && opensAsPreview(item.ext, ref.watch(previewFirstProvider))) {
+      return PreviewScreen(path: item.path, codeItem: item);
+    }
     switch (item.kind) {
       case FileKind.pdf:
         return PdfViewerScreen(item: item);

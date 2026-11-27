@@ -257,6 +257,10 @@ class FyPlayer(
         player.setPlaybackSpeed(v.toFloat().coerceIn(0.1f, 4f))
     }
 
+    fun setVolume(v: Double) {
+        player.volume = v.toFloat().coerceIn(0f, 1f)
+    }
+
     fun setLooping(on: Boolean) {
         player.repeatMode = if (on) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     }
@@ -555,6 +559,7 @@ object Media3Engine {
                 "pause" -> p.pause()
                 "seekTo" -> p.seekTo(call.argument<Number>("ms")?.toLong() ?: 0L)
                 "speed" -> p.setSpeed(call.argument<Number>("v")?.toDouble() ?: 1.0)
+                "volume" -> p.setVolume(call.argument<Number>("v")?.toDouble() ?: 1.0)
                 "loop" -> p.setLooping(call.argument<Boolean>("on") == true)
                 "skipSilence" -> p.setSkipSilence(call.argument<Boolean>("on") == true)
                 "tracks" -> {

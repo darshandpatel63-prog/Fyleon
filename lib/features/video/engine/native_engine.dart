@@ -199,6 +199,9 @@ class NativeFyController extends FyController {
   Future<void> setSkipSilence(bool on) => _call('skipSilence', {'on': on});
 
   @override
+  Future<void> setVolume(double volume) => _call('volume', {'v': volume.clamp(0.0, 1.0)});
+
+  @override
   Widget buildView() => NativeVideoView(id: id, useTexture: _useTexture);
 
   @override

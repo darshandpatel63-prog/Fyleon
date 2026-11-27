@@ -15,7 +15,9 @@ import '../video/video_settings_screen.dart';
 import '../dash/dash_screens.dart';
 import '../dash/dash_state.dart';
 import '../viewer/viewer_prefs.dart';
+import 'open_mode_screen.dart';
 import 'viewer_toolbar_screen.dart';
+import '../../core/perf/power_manager.dart';
 import '../samples/sample_generator.dart';
 import 'themes_screen.dart';
 
@@ -52,6 +54,14 @@ class SettingsScreen extends ConsumerWidget {
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => Navigator.of(context).push(fadeSlideRoute(const ViewerToolbarScreen())),
           ),
+          ListTile(
+            leading: Icon(Icons.preview_rounded, color: scheme.primary),
+            title: const Text('Open as preview'),
+            subtitle: const Text('HTML, SVG, Markdown: show the code or the preview first'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(fadeSlideRoute(const OpenModeScreen())),
+          ),
+          const _PowerModeTile(),
           const NativeAdTile(),
           _section(context, 'Tools'),
           ListTile(
@@ -202,6 +212,46 @@ class SettingsScreen extends ConsumerWidget {
           fontWeight: FontWeight.w800,
           letterSpacing: 1,
         ),
+      ),
+    );
+  }
+}
+
+/// Battery saver: Auto (follows the phone's battery saver) / On / Off.
+class _PowerModeTile extends StatefulWidget {
+  const _PowerModeTile();
+
+  @override
+  State<_PowerModeTile> createState() => _PowerModeTileState();
+}
+
+class _PowerModeTileState extends State<_PowerModeTile> {
+  final _pm = PowerManager.instance;
+
+  String _label(String m) => switch (m) {
+        'on' => 'On: fewer animations, less work',
+        'off' => 'Off: all animations',
+        _ => _pm.phoneSaverOn ? 'Auto: on now (phone battery saver is on)' : 'Auto: follows the phone battery saver',
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return ListTile(
+      leading: Icon(Icons.battery_saver_rounded, color: scheme.primary),
+      title: const Text('Battery saver'),
+      subtitle: Text(_label(_pm.mode)),
+      trailing: PopupMenuButton<String>(
+        initialValue: _pm.mode,
+        onSelected: (m) async {
+          await _pm.setMode(m);
+          if (mounted) setState(() {});
+        },
+        itemBuilder: (context) => const [
+          PopupMenuItem(value: 'auto', child: Text('Auto')),
+          PopupMenuItem(value: 'on', child: Text('On')),
+          PopupMenuItem(value: 'off', child: Text('Off')),
+        ],
       ),
     );
   }

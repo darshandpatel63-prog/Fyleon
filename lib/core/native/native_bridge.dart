@@ -214,8 +214,49 @@ class NativeBridge {
       final a = call.arguments;
       pipActive.value = a is Map && a['on'] == true;
     }
+    if (call.method == 'pipControl') {
+      final a = call.arguments;
+      final c = a is Map ? a['c'] : null;
+      if (c is String) _pipControl.add(c);
+    }
     return null;
   }
+
+  final _pipControl = StreamController<String>.broadcast();
+
+  /// Buttons pressed inside the picture-in-picture window: 'play', 'pause', 'prev', 'next'.
+  Stream<String> get onPipControl => _pipControl.stream;
+
+  /// Tells Android how the small window should look and whether Home should open it by itself (MX-Player style).
+  /// [auto] = go to picture-in-picture when the user presses Home while [playing].
+  Future<bool> setPip({required bool auto, required bool playing, required int width, required int height, bool hasPrev = false, bool hasNext = false}) =>
+      _bool('setPip', {'auto': auto, 'playing': playing, 'w': width, 'h': height, 'prev': hasPrev, 'next': hasNext});
+
+  /// Copies a file into the phone's public Download/<sub> folder (stays after uninstall). Returns the new path or null.
+  Future<String?> saveToDownloads(String path, {String sub = 'Fyleon'}) async {
+    if (!isAndroid) return null;
+    try {
+      return await _channel.invokeMethod<String>('saveToDownloads', {'path': path, 'sub': sub});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Lets the gallery / other apps see files we wrote directly.
+  Future<bool> scanFiles(List<String> paths) => _bool('scanFiles', {'paths': paths});
+
+  /// Saves the video frame at [position] as a PNG in Pictures/Fyleon. Returns where it went, or null.
+  Future<String?> videoFrame(String path, Duration position) async {
+    if (!isAndroid) return null;
+    try {
+      return await _channel.invokeMethod<String>('videoFrame', {'path': path, 'ms': position.inMilliseconds});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// true when the phone's own battery saver is on.
+  Future<bool> isPowerSave() => _bool('isPowerSave');
 
   /// Small floating window (Android 8+). [width] x [height] = the shape of the video.
   Future<bool> enterPip(int width, int height) => _bool('enterPip', {'w': width, 'h': height});

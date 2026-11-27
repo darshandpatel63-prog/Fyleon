@@ -3,7 +3,7 @@
 ## Folders
     lib/
       main.dart, app.dart            entry, MaterialApp, theme wiring
-      core/                          config, constants, theme, storage (prefs), utils, remote settings
+      core/                          config, constants, theme, storage (prefs), utils, remote settings, perf (PowerManager: battery saver, image memory)
       shared/widgets/                animations, empty state, file tiles/cards
       features/
         splash/                      animated splash
@@ -61,3 +61,10 @@ Example JSON:
 ## Known technical debt
 - `package:flutter/material.dart` migration to `material_ui` (deprecated in Fall 2026 stable).
 - Android file access is picker-based (cache copies) until SAF persistent URIs are added.
+
+## Session 16 additions
+- `core/perf/power_manager.dart`: one WidgetsBindingObserver for battery / memory rules (installed in `main()`); `motion()` + `PowerManager.lite` for animations.
+- Native channel `fyleon/native` new methods: `setPip` (auto pop-up + RemoteAction buttons, events back as `pipControl`), `saveToDownloads` (MediaStore copy to
+  Download/<sub>), `scanFiles`, `videoFrame` (screenshot to Pictures/Fyleon), `isPowerSave`. Media3 engine: `volume`.
+- `features/preview/preview_prefs.dart`: which previewable types open as preview first; `ViewerScreen` is now a ConsumerWidget and routes them to `PreviewScreen(codeItem:)`.
+- `features/video/video_tools.dart`: quick tool row model + customise sheet; A-B loop model.

@@ -10,7 +10,7 @@ import '../../core/utils/platform_utils.dart';
 
 /// All AdMob logic lives here. Rules:
 ///  - ads NEVER delay opening a file
-///  - interstitial only AFTER the user closes a file (frequency capped)
+///  - interstitial only AFTER the user closes a file or leaves the video player (frequency capped)
 ///  - rewarded only when the user taps "watch ad" (premium themes)
 class AdService {
   AdService(this._ref);
@@ -25,6 +25,8 @@ class AdService {
   Completer<void>? _rewardedLoading;
   DateTime? _lastInterstitial;
   int _fileCloses = 0;
+  int _videoCloses = 0;
+  DateTime? _skipFileCloseUntil;
 
   bool get initialized => _initialized;
   AdUnitIds get ids => _ref.read(appConfigProvider).adUnits;
@@ -82,8 +84,53 @@ class AdService {
     );
   }
 
+  /// Pure rule (tested): should leaving the video player show an interstitial?
+  static bool videoAdDue({
+    required bool enabled,
+    required int closes,
+    required int every,
+    required Duration watched,
+    required int minWatchSeconds,
+    required DateTime? lastAd,
+    required DateTime now,
+    required int minGapSeconds,
+  }) {
+    if (!enabled || every < 1) return false;
+    if (watched.inSeconds < minWatchSeconds) return false;
+    if (closes % every != 0) return false;
+    if (lastAd != null && now.difference(lastAd).inSeconds < minGapSeconds) return false;
+    return true;
+  }
+
+  /// Call when the user LEAVES the video player (like MX Player: the ad comes after the video, never before / during).
+  /// [watched] = how long the video really played. Never call it while the app is in the background or in picture-in-picture.
+  void onVideoClosed(Duration watched) {
+    // the same exit also closes the viewer route a moment later: do not count it twice
+    _skipFileCloseUntil = DateTime.now().add(const Duration(seconds: 5));
+    if (!_initialized) return;
+    if (watched.inSeconds >= _remote.videoInterstitialMinWatchSeconds) _videoCloses++;
+    final due = videoAdDue(
+      enabled: _remote.videoInterstitialEnabled && _remote.interstitialEnabled,
+      closes: _videoCloses,
+      every: _remote.videoInterstitialEveryNCloses,
+      watched: watched,
+      minWatchSeconds: _remote.videoInterstitialMinWatchSeconds,
+      lastAd: _lastInterstitial,
+      now: DateTime.now(),
+      minGapSeconds: _remote.videoInterstitialMinGapSeconds,
+    );
+    if (!due) {
+      if (_interstitial == null) _loadInterstitial();
+      return;
+    }
+    _showInterstitial();
+  }
+
   /// Call when the user has CLOSED a file viewer (never before opening).
   void onFileClosed() {
+    final skip = _skipFileCloseUntil;
+    _skipFileCloseUntil = null;
+    if (skip != null && DateTime.now().isBefore(skip)) return;
     if (!_initialized || !_remote.interstitialEnabled) return;
     _fileCloses++;
     if (_fileCloses % _remote.interstitialEveryNFileCloses != 0) return;
@@ -93,6 +140,10 @@ class AdService {
             _remote.interstitialMinGapSeconds) {
       return;
     }
+    _showInterstitial();
+  }
+
+  void _showInterstitial() {
     final ad = _interstitial;
     if (ad == null) {
       _loadInterstitial();

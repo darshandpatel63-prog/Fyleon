@@ -11,9 +11,11 @@ import 'package:just_audio/just_audio.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/native/native_bridge.dart';
+import '../../core/utils/platform_utils.dart';
 import '../../core/utils/format.dart';
 import '../../shared/widgets/animations.dart';
 import '../../shared/widgets/full_screen_stack.dart';
+import '../ads/ad_service.dart';
 import '../files/domain/file_item.dart';
 import '../viewer/audio_engine.dart';
 import '../viewer/file_neighbors.dart';
@@ -28,6 +30,7 @@ import 'video_prefs.dart';
 import 'video_quality_sheet.dart';
 import 'video_settings_screen.dart';
 import 'video_thumbs.dart';
+import 'video_tools.dart';
 
 List<String> _listFileNames(String dir) {
   try {
@@ -46,9 +49,9 @@ class _Hud {
   final Alignment alignment;
 }
 
-/// Video player v1: own gestures, subtitles, aspect modes, resume, folder queue, audio-only.
-/// The picture is decoded by the phone's own decoders (video_player / ExoPlayer).
-/// No ads are ever shown on this screen.
+/// Video player (v1 + v2 engines + v3 tools): own gestures, subtitles, aspect modes, resume, folder queue, audio-only,
+/// MX-style quick tool row, auto picture-in-picture on Home, A-B repeat, mirror, night mode, screenshot.
+/// No ads are shown WHILE watching. Leaving the player may show one interstitial (AdService.onVideoClosed, capped).
 class VideoPlayerScreen extends ConsumerStatefulWidget {
   const VideoPlayerScreen({super.key, required this.item});
 
@@ -119,6 +122,19 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
   Duration? _resumeOverride;
   Timer? _firstFrameTimer;
   bool _pipRequested = false;
+  Timer? _pipFallback;
+  String _pipSig = '';
+  StreamSubscription<String>? _pipControlSub;
+
+  // v3 tools
+  bool _muted = false;
+  bool _night = false;
+  bool _mirror = false;
+  bool _vflip = false;
+  AbLoop _ab = const AbLoop();
+  DateTime _abLastJump = DateTime.fromMillisecondsSinceEpoch(0);
+  final Stopwatch _watched = Stopwatch(); // real playing time (for the exit ad rule)
+  AdService? _ads; // read in initState: ref must not be used in dispose()
 
   // window changes we made (only these are undone on exit)
   bool _immersiveOn = false;
@@ -165,6 +181,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     // no thumbnail / media work next to the player: it would fight the video decoder
     VideoThumbCache.paused = true;
     NativeBridge.instance.pipActive.addListener(_onPip);
+    _pipControlSub = NativeBridge.instance.onPipControl.listen(_onPipControl);
+    _ads = ref.read(adServiceProvider);
     if (_s.immersive) {
       _immersiveOn = true;
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
@@ -185,8 +203,16 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     _watchdog?.cancel();
     _firstFrameTimer?.cancel();
     _sleepTimer?.cancel();
+    _pipFallback?.cancel();
+    _pipControlSub?.cancel();
     NativeBridge.instance.pipActive.removeListener(_onPip);
+    // the small window must not open by itself any more once the player is closed
+    NativeBridge.instance.setPip(auto: false, playing: false, width: 16, height: 9);
     VideoThumbCache.paused = false;
+    // MX-Player style: maybe one interstitial AFTER leaving the player (never in the background / picture-in-picture)
+    _watched.stop();
+    final visible = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed && !NativeBridge.instance.pipActive.value;
+    if (visible) _ads?.onVideoClosed(_watched.elapsed);
     _audioPosSub?.cancel();
     _audioStateSub?.cancel();
     _saveProgress();
@@ -210,15 +236,67 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     if (c == null) return;
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.paused || state == AppLifecycleState.hidden) {
       if (_pipRequested || NativeBridge.instance.pipActive.value) return; // picture-in-picture keeps playing by itself
-      if (!_audioMode && c.value.isPlaying) {
-        if (ref.read(backgroundPlayProvider)) {
-          _toAudio(auto: true);
-        } else {
-          c.pause();
-        }
+      if (_pipArmed) {
+        // Home was pressed: Android opens the small window by itself (MX style). Only when it did NOT open
+        // (PiP switched off for Fyleon in Android settings...) do the normal background handling.
+        if (state == AppLifecycleState.inactive) return; // also the notification shade: do nothing
+        _pipFallback?.cancel();
+        _pipFallback = Timer(const Duration(milliseconds: 1500), () {
+          if (!mounted || NativeBridge.instance.pipActive.value) return;
+          final now = WidgetsBinding.instance.lifecycleState;
+          if (now == AppLifecycleState.resumed || now == AppLifecycleState.inactive) return;
+          _leaveToBackground();
+        });
+        return;
       }
+      _leaveToBackground(); // as in v1 (also on "inactive")
     } else if (state == AppLifecycleState.resumed) {
+      _pipFallback?.cancel();
       if (_audioMode && _autoAudio) _toVideo();
+    }
+  }
+
+  void _leaveToBackground() {
+    final c = _c;
+    if (c == null || _audioMode || !c.value.isPlaying) return;
+    if (ref.read(backgroundPlayProvider)) {
+      _toAudio(auto: true);
+    } else {
+      c.pause();
+    }
+  }
+
+  /// Android may open the picture-in-picture window by itself when Home is pressed.
+  bool get _pipArmed => isAndroid && _s.autoPip && !_audioMode && !_ended && _error == null && (_c?.value.isPlaying ?? false);
+
+  /// Tells Android the current video shape, play state and buttons (only when something changed).
+  void _pipSync() {
+    final c = _c;
+    final size = c?.value.size ?? Size.zero;
+    final w = size.width > 0 ? size.width.round() : 16;
+    final h = size.height > 0 ? size.height.round() : 9;
+    final auto = _s.autoPip && c != null && !_audioMode && !_ended && _error == null;
+    final playing = c?.value.isPlaying ?? false;
+    final prev = _prevIndex != null;
+    final next = _nextIndex != null;
+    final sig = '$auto|$playing|$w|$h|$prev|$next';
+    if (sig == _pipSig) return;
+    _pipSig = sig;
+    NativeBridge.instance.setPip(auto: auto, playing: playing, width: w, height: h, hasPrev: prev, hasNext: next);
+  }
+
+  void _onPipControl(String cmd) {
+    if (!mounted) return;
+    switch (cmd) {
+      case 'play':
+      case 'pause':
+        _togglePlay();
+      case 'prev':
+        final prev = _prevIndex;
+        if (prev != null) _playIndex(prev);
+      case 'next':
+        final next = _nextIndex;
+        if (next != null) _playIndex(next);
     }
   }
 
@@ -240,6 +318,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
       _qIndex = idx < 0 ? 0 : idx;
       _order = buildOrder(list.length, shuffle: _shuffle, first: _qIndex, seed: DateTime.now().millisecondsSinceEpoch);
     });
+    _pipSync();
   }
 
   int? get _nextIndex => nextInOrder(_order, _qIndex, wrap: _repeat == VideoRepeat.all);
@@ -279,6 +358,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
       _notice = null;
       _stalled = false;
       _decoder = null;
+      _ab = const AbLoop();
     });
     _lastPos = Duration.zero;
     _lastProgress = DateTime.now();
@@ -303,6 +383,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     c.fxInfo.addListener(() => _applyAudioFx(c));
     await c.setLooping(_repeat == VideoRepeat.one);
     await c.setPlaybackSpeed(_speed);
+    if (_muted) unawaited(c.setVolume(0));
     unawaited(_applyFx(c));
     _applyOrientation(c);
     _lastPlaying = false;
@@ -331,6 +412,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     _startWatchdog();
     _startFirstFrameGuard(c);
     _scheduleHide();
+    _pipSync();
   }
 
   Future<bool?> _askResume(Duration at) {
@@ -428,8 +510,16 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     }
     if (v.isPlaying != _lastPlaying) {
       _lastPlaying = v.isPlaying;
+      v.isPlaying ? _watched.start() : _watched.stop();
       if (mounted) setState(() {});
       if (v.isPlaying) _scheduleHide();
+      _pipSync();
+    }
+    final abJump = _ab.jumpFor(v.position);
+    if (abJump != null && !_audioMode && DateTime.now().difference(_abLastJump) > const Duration(milliseconds: 600)) {
+      _abLastJump = DateTime.now();
+      c.seekTo(abJump);
+      return;
     }
     if (!_completing &&
         !_audioMode &&
@@ -456,7 +546,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     if (_sleepAtEnd) {
       _sleepAtEnd = false;
       _sleepAt = null;
-      if (mounted) setState(() => _ended = true);
+      if (mounted) {
+        setState(() {
+          _ended = true;
+          _controls = true;
+        });
+      }
+      _pipSync();
       _toast('Sleep timer: stopped after this video');
     } else if (next != null && (_s.autoNext || _repeat == VideoRepeat.all)) {
       await _playIndex(next);
@@ -465,6 +561,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
         _ended = true;
         _controls = true;
       });
+      _pipSync();
     }
   }
 
@@ -511,6 +608,12 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     if (t < Duration.zero) t = Duration.zero;
     if (t > c.value.duration) t = c.value.duration;
     _completing = false;
+    // BUG FIX (session 16): after the end, dragging / skipping back used to keep the "Play again" button on screen
+    // (next to the pause button) until it was tapped. Going back from the end now leaves the "ended" state.
+    if (_ended && !replayStillShown(t, c.value.duration) && mounted) {
+      setState(() => _ended = false);
+      _pipSync();
+    }
     if (_audioMode) {
       await _ap.seek(t);
     } else {
@@ -1376,6 +1479,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
   void _onPip() {
     if (!mounted) return;
     final on = NativeBridge.instance.pipActive.value;
+    _pipFallback?.cancel();
     setState(() {
       if (on) {
         _controls = false;
@@ -1384,7 +1488,163 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
         _controls = true;
       }
     });
-    if (!on) _scheduleHide();
+    if (!on) {
+      _scheduleHide();
+      // small window closed with X (the app does not come back to the front) = stop, like MX Player.
+      // Tapped "full screen" = the app comes back (resumed) and keeps playing.
+      Timer(const Duration(milliseconds: 700), () {
+        if (!mounted) return;
+        final st = WidgetsBinding.instance.lifecycleState;
+        if (st != AppLifecycleState.resumed && !_audioMode) {
+          _c?.pause();
+          _saveProgress();
+        }
+      });
+    }
+  }
+
+  // ------------------------------------------------------------------ v3 quick tools
+
+  Future<void> _runTool(VideoTool t) async {
+    _scheduleHide();
+    switch (t) {
+      case VideoTool.soundPicture:
+        _openQuality();
+      case VideoTool.speed:
+        await _speedSheet();
+      case VideoTool.screenshot:
+        await _screenshot();
+      case VideoTool.audioOnly:
+        _audioMode ? await _toVideo() : await _toAudio(auto: false);
+      case VideoTool.rotate:
+        _rotate();
+      case VideoTool.mute:
+        setState(() => _muted = !_muted);
+        await _c?.setVolume(_muted ? 0 : 1);
+        _showHud(_Hud(_muted ? Icons.volume_off_rounded : Icons.volume_up_rounded, _muted ? 'Muted' : 'Sound on'), ms: 700);
+      case VideoTool.abRepeat:
+        final next = _ab.tap(_pos.value);
+        setState(() => _ab = next);
+        _toast(next.active
+            ? 'A-B repeat: ${formatClock(next.a!)} - ${formatClock(next.b!)}'
+            : (next.a != null ? 'Point A set at ${formatClock(next.a!)}. Tap again for point B.' : 'A-B repeat off'));
+      case VideoTool.night:
+        setState(() => _night = !_night);
+        _showHud(_Hud(Icons.nightlight_round, _night ? 'Night mode on' : 'Night mode off'), ms: 700);
+      case VideoTool.mirror:
+        setState(() => _mirror = !_mirror);
+      case VideoTool.flipVertical:
+        setState(() => _vflip = !_vflip);
+      case VideoTool.sleep:
+        await _sleepDialog();
+      case VideoTool.pip:
+        await _enterPip();
+      case VideoTool.shuffle:
+        _toggleShuffle();
+      case VideoTool.repeat:
+        _cycleRepeat();
+      case VideoTool.playlist:
+        _showQueue();
+    }
+  }
+
+  bool _toolOn(VideoTool t) => switch (t) {
+        VideoTool.audioOnly => _audioMode,
+        VideoTool.mute => _muted,
+        VideoTool.abRepeat => _ab.a != null,
+        VideoTool.night => _night,
+        VideoTool.mirror => _mirror,
+        VideoTool.flipVertical => _vflip,
+        VideoTool.sleep => _sleepAt != null || _sleepAtEnd,
+        VideoTool.shuffle => _shuffle,
+        VideoTool.repeat => _repeat != VideoRepeat.off,
+        VideoTool.soundPicture => !_s.fx.enhance.isNeutral || _s.fx.smartSound,
+        VideoTool.speed => _speed != 1,
+        _ => false,
+      };
+
+  String _toolLabel(VideoTool t) => switch (t) {
+        VideoTool.speed => '${_speed}x',
+        VideoTool.abRepeat => _ab.label(),
+        _ => t.label,
+      };
+
+  Future<void> _speedSheet() async {
+    _hideTimer?.cancel();
+    final v = await showModalBottomSheet<double>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              for (final s in const [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0])
+                ChoiceChip(label: Text('${s}x'), selected: s == _speed, onSelected: (_) => Navigator.pop(ctx, s)),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (v != null) await _setSpeed(v);
+    _scheduleHide();
+  }
+
+  Future<void> _screenshot() async {
+    if (_audioMode) return;
+    final at = _c?.value.position ?? _pos.value;
+    _showHud(const _Hud(Icons.photo_camera_rounded, 'Saving...'), ms: 600);
+    final where = await NativeBridge.instance.videoFrame(_item.path, at);
+    _toast(where == null ? 'Could not save a screenshot of this video.' : 'Screenshot saved in Pictures/Fyleon');
+  }
+
+  Future<void> _customiseTools() async {
+    _hideTimer?.cancel();
+    final ids = await showVideoToolsSheet(context, _s.tools);
+    if (ids != null) {
+      await ref.read(videoSettingsProvider.notifier).update((s) => s.copyWith(tools: ids));
+      if (mounted) setState(() => _s = ref.read(videoSettingsProvider));
+    }
+    _scheduleHide();
+  }
+
+  Widget _toolRow() {
+    final tools = toolsFromIds(_s.tools);
+    final accent = Theme.of(context).colorScheme.primaryContainer;
+    return SizedBox(
+      height: 58,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        children: [
+          for (final t in tools)
+            _toolButton(t.icon, _toolLabel(t), () => _runTool(t), on: _toolOn(t), accent: accent),
+          _toolButton(Icons.tune_rounded, 'Customise', _customiseTools, accent: accent),
+        ],
+      ),
+    );
+  }
+
+  Widget _toolButton(IconData icon, String label, VoidCallback onTap, {bool on = false, required Color accent}) {
+    final color = on ? accent : Colors.white;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: SizedBox(
+        width: 66,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(height: 3),
+            Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: color, fontSize: 10.5, fontWeight: FontWeight.w600)),
+          ],
+        ),
+      ),
+    );
   }
 
   // ------------------------------------------------------------------ build
@@ -1404,6 +1664,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     if (_error != null) return _errorView();
     final c = _c;
     if (_loading || c == null) return const Center(child: CircularProgressIndicator(color: Colors.white));
+    final inPip = NativeBridge.instance.pipActive.value;
     return LayoutBuilder(
       builder: (context, cons) {
         _box = Size(cons.maxWidth, cons.maxHeight);
@@ -1424,20 +1685,25 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
                 child: ColoredBox(color: Colors.black, child: _audioMode ? _audioArt() : _picture(c)),
               ),
             ),
+            if (_night) Positioned.fill(child: IgnorePointer(child: ColoredBox(color: Colors.black.withValues(alpha: 0.4)))),
             if (!_audioMode) _subtitleLayer(),
-            _hudLayer(),
-            _resumeBanner(),
-            _noticeLayer(),
-            if (_ended)
-              Center(
-                child: IconButton.filled(
-                  iconSize: 56,
-                  icon: const Icon(Icons.replay_rounded),
-                  tooltip: 'Play again',
-                  onPressed: _togglePlay,
+            if (!inPip) ...[
+              _hudLayer(),
+              _resumeBanner(),
+              _noticeLayer(),
+              // only while the controls are hidden: with the controls the centre button itself becomes "Play again"
+              // (before: both were shown on top of each other, see the owner's video of session 16)
+              if (_ended && !_controls)
+                Center(
+                  child: IconButton.filled(
+                    iconSize: 56,
+                    icon: const Icon(Icons.replay_rounded),
+                    tooltip: 'Play again',
+                    onPressed: _togglePlay,
+                  ),
                 ),
-              ),
-            _controlsLayer(),
+              _controlsLayer(),
+            ],
           ],
         );
       },
@@ -1453,7 +1719,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     if (!c.isNative && !fxv.isNeutral) {
       picture = ColorFiltered(colorFilter: ColorFilter.matrix(enhanceColorMatrix(fxv)), child: picture);
     }
-    final video = SizedBox(width: dw, height: dh, child: picture);
+    Widget video = SizedBox(width: dw, height: dh, child: picture);
+    if (_mirror || _vflip) {
+      video = Transform(
+        alignment: Alignment.center,
+        transform: Matrix4.diagonal3Values(_mirror ? -1 : 1, _vflip ? -1 : 1, 1),
+        child: video,
+      );
+    }
     // normal case: nothing around the picture (no clip, no transform) = the lightest and safest path
     if (_zoom <= 1.001 && _panX == 0 && _panY == 0) return Center(child: video);
     return ClipRect(
@@ -1751,6 +2024,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
                   ),
                 ),
               ),
+              if (_s.quickBar) _toolRow(),
               const Spacer(),
               // ---- centre buttons
               Row(
@@ -1768,8 +2042,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
                   const SizedBox(width: 10),
                   IconButton.filled(
                     iconSize: 46,
-                    tooltip: _isPlaying ? 'Pause' : 'Play',
-                    icon: Icon(_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                    tooltip: _ended ? 'Play again' : (_isPlaying ? 'Pause' : 'Play'),
+                    icon: Icon(_ended ? Icons.replay_rounded : (_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded)),
                     onPressed: _togglePlay,
                   ),
                   const SizedBox(width: 10),
@@ -1853,6 +2127,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
                                     _stepFrame(1);
                                   case 'frame_prev':
                                     _stepFrame(-1);
+                                  case 'tools':
+                                    _customiseTools();
                                 }
                               },
                               itemBuilder: (context) => const [
@@ -1862,6 +2138,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
                                 PopupMenuItem(value: 'sleep', child: Text('Sleep timer')),
                                 PopupMenuItem(value: 'frame_prev', child: Text('Previous frame')),
                                 PopupMenuItem(value: 'frame_next', child: Text('Next frame')),
+                                PopupMenuItem(value: 'tools', child: Text('Customise tools')),
                                 PopupMenuItem(value: 'settings', child: Text('Player settings')),
                               ],
                             ),

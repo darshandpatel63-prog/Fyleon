@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
@@ -8,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/native/native_bridge.dart';
+import '../../core/perf/power_manager.dart';
 import '../files/domain/file_item.dart';
 
 /// Video thumbnails: memory (small) + disk (size limited) + the phone's own frame extractor.
@@ -20,7 +22,31 @@ class VideoThumbCache {
   static const maxDiskBytes = 64 * 1024 * 1024;
 
   /// true while a video is playing / opening: no thumbnail work starts then (it would fight the video decoder).
-  static bool paused = false;
+  static bool get paused => _paused;
+
+  static set paused(bool v) {
+    _paused = v;
+    if (!v) {
+      for (final c in _waiters) {
+        if (!c.isCompleted) c.complete();
+      }
+      _waiters.clear();
+    }
+  }
+
+  static bool _paused = false;
+  static final List<Completer<void>> _waiters = [];
+
+  /// Waits (without polling every 400 ms as before) until no video is open, at most 2 minutes.
+  static Future<void> _waitUntilFree() async {
+    if (_paused) {
+      final c = Completer<void>();
+      _waiters.add(c);
+      await c.future.timeout(const Duration(minutes: 2), onTimeout: () {});
+    }
+    // and never while Fyleon is in the background
+    await PowerManager.instance.whileInBackground();
+  }
 
   final LinkedHashMap<String, Uint8List> _mem = LinkedHashMap();
   final Map<String, Future<Uint8List?>> _pending = {};
@@ -50,12 +76,8 @@ class VideoThumbCache {
 
   Future<Uint8List?> _enqueue(Future<Uint8List?> Function() job) {
     final run = _tail.then((_) async {
-      // wait while a video is open; never start decoding next to the player
-      var waited = 0;
-      while (paused && waited < 120000) {
-        await Future<void>.delayed(const Duration(milliseconds: 400));
-        waited += 400;
-      }
+      // wait while a video is open (never decode next to the player) or while the app is in the background
+      await _waitUntilFree();
       return job();
     });
     _tail = run.then((_) {}, onError: (Object _) {});

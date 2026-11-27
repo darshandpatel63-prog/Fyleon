@@ -1,6 +1,6 @@
 # HANDOVER (read this first in every new chat)
 
-Last updated: 2026-11-18, end of session 15 (video v2; sessions 14, 13, 12, 11, 10, 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
+Last updated: 2026-11-27, end of session 16 (video v3 + preview first + Download copies + battery; sessions 15, 14, 13, 12, 11, 10, 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
 
 ## Rules for the next session
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
@@ -213,6 +213,42 @@ Done:
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
 
+## Session 16: Video v3 (owner sent 2 screen recordings: Fyleon replay bug + MX Player) - code written, NOT compiled/run
+Plan: `VIDEO_V3_PLAN.md` (what MX shows vs Fyleon, rules, test list, risks). Done:
+- **Replay button bug** (recording `1000139938_1.mp4`): after the end, seeking back kept the big "Play again" button, and while playing again it sat on top of
+  the pause button. Fix: `_seekTo` leaves the ended state (`replayStillShown()` in video_models, tested); with controls visible the centre button itself
+  shows replay; the big replay layer only while controls are hidden; the sleep "stop after this video" path now also shows the controls.
+- **Pop-up window like MX** (auto PiP on Home, video's own aspect ratio): native `setPip` (Android 12+ `setAutoEnterEnabled`, Android 8-11 `onUserLeaveHint`),
+  RemoteAction buttons prev / play-pause / next -> broadcast (non-exported receiver) -> `pipControl` -> Dart `NativeBridge.onPipControl`. X closes = pause + save.
+  Setting "Pop-up window when I press Home" (default on). Fallback to the v1 background rule after 1.5 s if Android did not open the window.
+- **Interstitial like MX**: `AdService.onVideoClosed(watched)`: after leaving the player, >= 30 s watched, every 2nd exit, >= 180 s gap; remote keys `ads.videoInterstitial*`.
+  Never in background / PiP. The file-close interstitial skips the same exit (5 s window).
+- **MX extra features**: quick tools row (scrolling, under the top bar) + Customise tools sheet (tick + drag + Reset), Mute (`setVolume` added to both engines + Kotlin `volume`),
+  A-B repeat (`AbLoop`, tested), Night mode overlay, Mirror + Vertical flip (Transform), Screenshot (native `videoFrame` -> Pictures/Fyleon PNG), speed sheet.
+  New files: `lib/features/video/video_tools.dart`. Settings fields: `autoPip`, `quickBar`, `tools` (JSON keys `pip`, `qbar`, `tools`; old settings keep defaults).
+- **Open as preview** (owner request): `lib/features/preview/preview_prefs.dart` + Settings > Appearance > "Open as preview" (`settings/open_mode_screen.dart`):
+  HTML (html/htm), SVG, Markdown, each its own switch + "Preview first for all". Default = code first. On = `ViewerScreen` opens `PreviewScreen(codeItem: ...)`
+  with a "Code" app-bar button + floating "Code" button (opens the code viewer with Edit; coming back rebuilds the preview). Android/iOS only.
+- **Shared files only inside Fyleon (owner bug)**: two causes found and fixed:
+  (1) "Share / Send to Fyleon" copied the file only into Fyleon's cache -> now ACTION_SEND/SEND_MULTIPLE also publish a copy to `Download/Fyleon/Shared` via MediaStore
+  (`publishToDownloads` in MainActivity) and Fyleon opens that public file (cache copy deleted). "Open with" (VIEW) stays a cache copy (only viewing).
+  (2) Dash received files went to the app's private folder when All files access was off -> `dashPublish()` (dash_state.dart) copies them to `Download/Fyleon` and deletes the
+  private copy; with All files access they were already public and are now announced to the gallery (`scanFiles`). Old files already in the cache are NOT moved.
+- **Battery / lag**: `lib/core/perf/power_manager.dart` (installed in main): image cache 64 MB (16 MB in background, cleared on memory pressure), Battery saver Auto/On/Off
+  (Settings > Appearance; Auto follows Android's battery saver via native `isPowerSave`) -> no list entrance animations + short page transitions;
+  video thumbnails wait on a signal instead of a 400 ms polling loop and never run in the background.
+- Native (`tool/templates/MainActivity.kt` = `android/.../MainActivity.kt`): `setPip`, `saveToDownloads`, `scanFiles`, `videoFrame`, `isPowerSave`, `onUserLeaveHint`, PiP receiver.
+  `Media3Engine.kt`: `volume`.
+- Tests: `test/session16_test.dart` (replay rule, A-B, tools, settings JSON, exit-ad rule, remote keys, preview rule, battery rule).
+- Honest: nothing compiled here (no Flutter SDK, Google storage blocked). Mirror/flip on the quality engine's SurfaceView may not apply on some phones (see plan section 10).
+
+## Next steps (session 16 view)
+1. Upload ZIP -> "Android Build" debug. If it fails, send the log (suspects: Kotlin RemoteAction / ContextCompat.registerReceiver / MediaStore, Dart switch/case syntax).
+2. Device test list = `VIDEO_V3_PLAN.md` section 8 (replay, pop-up wide + tall, X/full screen, tools on both engines, screenshot in Gallery, exit ad, Battery saver),
+   plus: Share a file from WhatsApp/Gallery to Fyleon -> it must be in Download/Fyleon/Shared; Dash receive without All files access -> Download/Fyleon;
+   Settings > Open as preview: SVG on -> tap .svg = preview + Code button.
+3. Then Gallery v1 (FULL_FEATURE_PLAN.md 5.4), video v3.1 (HW/SW decoder chip, in-app floating player).
+
 ## Session 15: Video v2 (owner: "video works now; v2, 6K, better quality, better audio, delete the playback log, give me the v2 plan")
 Owner's test showed v1 works (the Stack fix of session 14). New: `VIDEO_V2_PLAN.md` (the complete plan: architecture, limits, quality, audio, UI, settings, test list, risks, roadmap). Code written, NOT compiled/run:
 - **Playback log deleted** (log lines, Copy button, status line, lifecycle log, their settings). Odd language tags such as "```" are hidden (`cleanLang`).
@@ -384,6 +420,8 @@ Plan source: `FULL_FEATURE_PLAN.md` 5.3 (v1 on the existing `video_player` engin
 - Browse tab / all-files permission is OFF by default (Play policy).
 
 ## Known limitations / bugs
+- (Session 16) Session 16 code is uncompiled. Files shared to Fyleon BEFORE session 16 stay in its cache (not moved). "Open with" files are still cache copies.
+  Video exit interstitial uses the same interstitial unit; the pop-up window needs Android 8+ and PiP allowed for Fyleon in Android settings.
 - (Session 8) Nothing of session 8 was compiled or run. Dash data is not encrypted. Cache of other apps cannot be cleared silently (Android rule).
 - (Session 8) App sizes/cache/last-used need the owner to allow Usage access; without it only APK sizes are shown.
 - Picked files are cache copies on Android (picker); recents may vanish if the OS clears cache.

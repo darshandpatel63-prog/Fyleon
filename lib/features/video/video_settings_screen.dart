@@ -6,6 +6,7 @@ import '../viewer/viewer_prefs.dart';
 import 'video_models.dart';
 import 'video_prefs.dart';
 import 'video_thumbs.dart';
+import 'video_tools.dart';
 
 /// Settings > Media > Video player (also reachable from the player's menu).
 class VideoSettingsScreen extends ConsumerWidget {
@@ -54,6 +55,19 @@ class VideoSettingsScreen extends ConsumerWidget {
           section('ENGINE'),
           sw('Quality engine (recommended)', s.qualityEngine, (x, v) => x.copyWith(qualityEngine: v),
               sub: 'Best picture and sound, audio and subtitle tracks, sound effects, picture in picture, 4K / 6K where the phone can. It switches to the standard player by itself if it cannot start a video.'),
+          section('POP-UP AND TOOLS'),
+          sw('Pop-up window when I press Home', s.autoPip, (x, v) => x.copyWith(autoPip: v),
+              sub: 'A playing video keeps going in a small window in its own shape (wide, tall, square). Tap it for play / previous / next, full screen or close. Android 8+.'),
+          sw('Quick tools row', s.quickBar, (x, v) => x.copyWith(quickBar: v), sub: 'Equalizer, speed, screenshot, mute, A-B repeat, night mode, mirror... under the top bar'),
+          ListTile(
+            title: const Text('Customise tools'),
+            subtitle: Text('${s.tools.length} tools in the row'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () async {
+              final ids = await showVideoToolsSheet(context, s.tools);
+              if (ids != null) await n.update((x) => x.copyWith(tools: ids));
+            },
+          ),
           section('PLAYBACK'),
           dropdown<int>('Skip button / double tap', s.skipSeconds, const [(5, '5 s'), (10, '10 s'), (15, '15 s'), (30, '30 s')], (x, v) => x.copyWith(skipSeconds: v)),
           dropdown<ResumeMode>('Continue where I stopped', s.resumeMode, const [(ResumeMode.auto, 'Automatically'), (ResumeMode.ask, 'Ask me'), (ResumeMode.never, 'Never')], (x, v) => x.copyWith(resumeMode: v)),

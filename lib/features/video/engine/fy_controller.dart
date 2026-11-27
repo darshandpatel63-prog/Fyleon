@@ -60,6 +60,9 @@ abstract class FyController extends ChangeNotifier {
 
   Future<void> setSkipSilence(bool on) async {}
 
+  /// Player volume 0..1 (0 = mute). Does not change the phone's media volume.
+  Future<void> setVolume(double volume) async {}
+
   @override
   void dispose() {
     cueText.dispose();
@@ -114,6 +117,9 @@ class VideoPlayerAdapter extends FyController {
 
   @override
   Future<void> setPlaybackSpeed(double speed) => _c.setPlaybackSpeed(speed);
+
+  @override
+  Future<void> setVolume(double volume) => _c.setVolume(volume.clamp(0.0, 1.0));
 
   @override
   Widget buildView() => VideoPlayer(_c);

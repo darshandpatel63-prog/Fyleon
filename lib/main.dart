@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/config/app_config.dart';
+import 'core/perf/power_manager.dart';
 import 'core/storage/prefs.dart';
 import 'features/viewer/audio_engine.dart';
 
@@ -28,6 +29,12 @@ void main() {
       // background audio (notification controls); failure must never stop the app from starting
       await AudioEngine.initBackground();
       final prefs = await SharedPreferences.getInstance();
+      // battery + smoothness rules (image memory, background work, battery saver mode)
+      try {
+        PowerManager.instance.install(prefs);
+      } catch (e) {
+        debugPrint('power manager: $e');
+      }
       final config = await AppConfig.load();
       runApp(
         ProviderScope(

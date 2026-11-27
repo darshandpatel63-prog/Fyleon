@@ -77,3 +77,33 @@ Future<String> dashSaveDir() async {
   final d = Directory(p.join(docs.path, 'Received'))..createSync(recursive: true);
   return d.path;
 }
+
+
+/// Received files must live in the phone's own storage, not only inside Fyleon (they would be lost on uninstall).
+/// Without "All files access" Dash downloads into Fyleon's private folder first; this copies every file to the public
+/// Download/Fyleon folder (Android MediaStore, no permission needed), deletes the private copy and returns the new paths.
+/// With "All files access" the files are already in Download/Fyleon: they are only announced to the gallery.
+/// Returns (saved paths, folder to show).
+Future<(Map<int, String>, String)> dashPublish(Map<int, String> saved, String dir) async {
+  if (!isAndroid || saved.isEmpty) return (saved, dir);
+  final public = dir.replaceAll('\\', '/').contains('/Download/');
+  if (public) {
+    await NativeBridge.instance.scanFiles(saved.values.toList());
+    return (saved, dir);
+  }
+  final out = <int, String>{};
+  String? publicDir;
+  for (final e in saved.entries) {
+    final dest = await NativeBridge.instance.saveToDownloads(e.value, sub: 'Fyleon');
+    if (dest != null && File(dest).existsSync()) {
+      try {
+        File(e.value).deleteSync();
+      } catch (_) {}
+      out[e.key] = dest;
+      publicDir ??= p.dirname(dest);
+    } else {
+      out[e.key] = e.value; // could not copy: keep the private file (still usable inside Fyleon)
+    }
+  }
+  return (out, publicDir ?? dir);
+}

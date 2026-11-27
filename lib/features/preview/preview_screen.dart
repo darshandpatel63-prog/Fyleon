@@ -6,7 +6,9 @@ import 'package:path/path.dart' as p;
 import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../core/utils/platform_utils.dart';
+import '../../shared/widgets/animations.dart';
 import '../files/domain/file_item.dart';
+import '../viewer/text_viewer.dart';
 import 'local_server.dart';
 
 enum PreviewDevice { phone, tablet, desktop }
@@ -52,9 +54,13 @@ const _desktopUserAgent =
 /// Live preview for HTML, SVG and Markdown. Works with relative CSS/JS/images
 /// because the project folder is served by a local server on this device.
 class PreviewScreen extends StatefulWidget {
-  const PreviewScreen({super.key, required this.path, this.liveText});
+  const PreviewScreen({super.key, required this.path, this.liveText, this.codeItem});
 
   final String path;
+
+  /// Set when the preview was opened INSTEAD of the code (Settings > Open as preview):
+  /// shows a "Code" button (app bar + floating) that opens the code viewer (with Edit).
+  final FileItem? codeItem;
 
   /// Unsaved editor text (shown instead of the file on disk).
   final String? liveText;
@@ -138,6 +144,23 @@ img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #8886;p
 </style></head><body>$body</body></html>''';
   }
 
+  /// Code view on top of the preview (Back returns here). The code viewer has Edit and its own Preview button.
+  Future<void> _openCode() async {
+    final item = widget.codeItem;
+    if (item == null) return;
+    await Navigator.of(context).push(fadeSlideRoute(TextViewerScreen(item: item)));
+    // the file may have been edited: build the preview again from the file on disk
+    if (!mounted) return;
+    _server?.stop();
+    _server = null;
+    setState(() {
+      _web = null;
+      _error = null;
+      _progress = 0;
+    });
+    await _start();
+  }
+
   Future<void> _setDevice(PreviewDevice d) async {
     setState(() => _device = d);
     final c = _web;
@@ -150,9 +173,23 @@ img{max-width:100%}table{border-collapse:collapse}td,th{border:1px solid #8886;p
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
+      floatingActionButton: widget.codeItem == null
+          ? null
+          : FloatingActionButton.extended(
+              heroTag: 'preview_code',
+              onPressed: _openCode,
+              icon: const Icon(Icons.code_rounded),
+              label: const Text('Code'),
+            ),
       appBar: AppBar(
         title: Text('Preview - ${p.basename(widget.path)}', maxLines: 1, overflow: TextOverflow.ellipsis),
         actions: [
+          if (widget.codeItem != null)
+            IconButton(
+              tooltip: 'Show code',
+              icon: const Icon(Icons.code_rounded),
+              onPressed: _openCode,
+            ),
           IconButton(
             tooltip: 'Reload',
             icon: const Icon(Icons.refresh_rounded),

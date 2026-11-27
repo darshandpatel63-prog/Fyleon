@@ -20,6 +20,10 @@ class RemoteSettings {
     this.interstitialEveryNFileCloses = 4,
     this.interstitialMinGapSeconds = 180,
     this.premiumThemeUnlockHours = 24,
+    this.videoInterstitialEnabled = true,
+    this.videoInterstitialEveryNCloses = 2,
+    this.videoInterstitialMinWatchSeconds = 30,
+    this.videoInterstitialMinGapSeconds = 180,
   });
 
   final bool bannerEnabled;
@@ -34,6 +38,18 @@ class RemoteSettings {
   final int interstitialEveryNFileCloses;
   final int interstitialMinGapSeconds;
   final int premiumThemeUnlockHours;
+
+  /// MX-Player style: an interstitial when the user LEAVES the video player (never before or during a video).
+  final bool videoInterstitialEnabled;
+
+  /// Show it on every Nth video exit (default 2 = every second exit).
+  final int videoInterstitialEveryNCloses;
+
+  /// Only when the video was watched at least this long (a quick peek never gets an ad).
+  final int videoInterstitialMinWatchSeconds;
+
+  /// At least this many seconds between two full-screen ads (shared with the file-close interstitial).
+  final int videoInterstitialMinGapSeconds;
 
   factory RemoteSettings.fromJson(Map<String, dynamic> j) {
     final ads = (j['ads'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -53,6 +69,10 @@ class RemoteSettings {
           i(ads['interstitialEveryNFileCloses'], 4, 2),
       interstitialMinGapSeconds: i(ads['interstitialMinGapSeconds'], 180, 60),
       premiumThemeUnlockHours: i(themes['premiumUnlockHours'], 24, 1),
+      videoInterstitialEnabled: b(ads['videoInterstitial'], true),
+      videoInterstitialEveryNCloses: i(ads['videoInterstitialEvery'], 2, 1),
+      videoInterstitialMinWatchSeconds: i(ads['videoInterstitialMinWatch'], 30, 0),
+      videoInterstitialMinGapSeconds: i(ads['videoInterstitialMinGap'], 180, 60),
     );
   }
 
@@ -67,6 +87,10 @@ class RemoteSettings {
           'dashNativeEvery': dashNativeEveryNItems,
           'interstitialEveryNFileCloses': interstitialEveryNFileCloses,
           'interstitialMinGapSeconds': interstitialMinGapSeconds,
+          'videoInterstitial': videoInterstitialEnabled,
+          'videoInterstitialEvery': videoInterstitialEveryNCloses,
+          'videoInterstitialMinWatch': videoInterstitialMinWatchSeconds,
+          'videoInterstitialMinGap': videoInterstitialMinGapSeconds,
         },
         'themes': {'premiumUnlockHours': premiumThemeUnlockHours},
       };
