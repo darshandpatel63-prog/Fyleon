@@ -1159,6 +1159,16 @@ class MainActivity : AudioServiceActivity() {
 
     // ------------------------------------------------------------------ GPS Camera: save to the gallery
 
+    /** Decimal degrees -> EXIF "d/1,m/1,s/10000" text. */
+    private fun exifDms(v: Double): String {
+        val a = Math.abs(v)
+        val d = Math.floor(a).toLong()
+        val mFull = (a - d) * 60.0
+        val m = Math.floor(mFull).toLong()
+        val s = Math.round((mFull - m) * 60.0 * 10000.0)
+        return "$d/1,$m/1,$s/10000"
+    }
+
     /** Writes the date taken (always) and the GPS position (only when [exif] has lat + lon) into the EXIF part of [f]. */
     private fun applyExif(f: File, exif: Map<String, Any?>?, takenMs: Long) {
         try {
@@ -1171,9 +1181,15 @@ class MainActivity : AudioServiceActivity() {
             val lat = (exif?.get("lat") as? Number)?.toDouble()
             val lon = (exif?.get("lon") as? Number)?.toDouble()
             if (lat != null && lon != null) {
-                e.setLatLong(lat, lon)
+                e.setAttribute(android.media.ExifInterface.TAG_GPS_LATITUDE, exifDms(lat))
+                e.setAttribute(android.media.ExifInterface.TAG_GPS_LATITUDE_REF, if (lat >= 0) "N" else "S")
+                e.setAttribute(android.media.ExifInterface.TAG_GPS_LONGITUDE, exifDms(lon))
+                e.setAttribute(android.media.ExifInterface.TAG_GPS_LONGITUDE_REF, if (lon >= 0) "E" else "W")
                 val alt = (exif?.get("alt") as? Number)?.toDouble()
-                if (alt != null) e.setAltitude(alt)
+                if (alt != null) {
+                    e.setAttribute(android.media.ExifInterface.TAG_GPS_ALTITUDE, "${Math.round(Math.abs(alt) * 100)}/100")
+                    e.setAttribute(android.media.ExifInterface.TAG_GPS_ALTITUDE_REF, if (alt >= 0) "0" else "1")
+                }
                 val method = exif?.get("method") as? String
                 if (method != null) e.setAttribute(android.media.ExifInterface.TAG_GPS_PROCESSING_METHOD, method)
             }
