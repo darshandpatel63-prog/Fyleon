@@ -15,6 +15,14 @@ const allVideoToolIds = <String>['fx', 'speed', 'shot', 'bg', 'rotate', 'mute', 
 bool replayStillShown(Duration target, Duration duration) =>
     duration > Duration.zero && target >= duration - const Duration(milliseconds: 500);
 
+/// Double tap to skip, YouTube / MX style: taps in the same direction within [window] add up (10 s, 20 s, 30 s...).
+/// Returns the new running total in seconds (negative = back). Pure, tested.
+int accumulateSkip({required int previousTotal, required DateTime? previousAt, required DateTime now, required int step, Duration window = const Duration(milliseconds: 1200)}) {
+  final sameDirection = previousTotal == 0 || (previousTotal > 0) == (step > 0);
+  final recent = previousAt != null && now.difference(previousAt) <= window;
+  return (recent && sameDirection) ? previousTotal + step : step;
+}
+
 /// Unknown ids dropped, duplicates removed, order kept.
 List<String> cleanToolIds(List<String> ids) {
   final out = <String>[];
@@ -92,6 +100,7 @@ class VideoSettings {
     this.autoPip = true,
     this.quickBar = true,
     this.tools = defaultVideoTools,
+    this.decoder = 'hw',
   });
 
   final int skipSeconds;
@@ -139,6 +148,10 @@ class VideoSettings {
   /// Tool ids of the quick row, in order (see video_tools.dart).
   final List<String> tools;
 
+  /// Quality engine decoders: 'hw' = hardware first (best battery), 'sw' = software first (MX "SW": for videos that
+  /// show green / broken pictures or no picture with the hardware decoder).
+  final String decoder;
+
   VideoSettings copyWith({
     int? skipSeconds,
     ResumeMode? resumeMode,
@@ -170,6 +183,7 @@ class VideoSettings {
     bool? autoPip,
     bool? quickBar,
     List<String>? tools,
+    String? decoder,
   }) =>
       VideoSettings(
         skipSeconds: skipSeconds ?? this.skipSeconds,
@@ -202,6 +216,7 @@ class VideoSettings {
         autoPip: autoPip ?? this.autoPip,
         quickBar: quickBar ?? this.quickBar,
         tools: tools ?? this.tools,
+        decoder: decoder ?? this.decoder,
       );
 
   Map<String, Object?> toJson() => {
@@ -235,6 +250,7 @@ class VideoSettings {
         'pip': autoPip,
         'qbar': quickBar,
         'tools': tools,
+        'dec': decoder,
       };
 
   static VideoSettings fromJson(Object? raw) {
@@ -282,6 +298,7 @@ class VideoSettings {
       autoPip: b('pip', d.autoPip),
       quickBar: b('qbar', d.quickBar),
       tools: raw['tools'] is List ? cleanToolIds((raw['tools'] as List).whereType<String>().toList()) : d.tools,
+      decoder: raw['dec'] == 'sw' ? 'sw' : 'hw',
     );
   }
 }

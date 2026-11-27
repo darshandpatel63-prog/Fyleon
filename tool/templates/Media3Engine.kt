@@ -27,6 +27,8 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
@@ -46,6 +48,8 @@ class FyPlayer(
     val id: Int,
     private val emitter: (Map<String, Any?>) -> Unit,
     path: String,
+    /** "hw" = hardware decoders first (default), "sw" = software decoders first (like MX Player's SW). */
+    val decoderMode: String = "hw",
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val selector = DefaultTrackSelector(ctx)
@@ -60,13 +64,12 @@ class FyPlayer(
     // picture colour (contrast / brightness / saturation) -> only possible on a TextureView
     private var colorFilter: ColorMatrixColorFilter? = null
 
-    // sound effects
-    private var eq: Equalizer? = null
-    private var bass: BassBoost? = null
-    private var virt: Virtualizer? = null
-    private var loud: LoudnessEnhancer? = null
-    private var fxSession = C.AUDIO_SESSION_ID_UNSET
-    private var fxSettings: Map<String, Any?>? = null
+    // sound effects (equalizer, bass, surround, volume boost) on this player's audio session
+    private val fx = FxChain()
+
+    // which decoders are really used (shown in the HW / SW chip and in Video details)
+    private var videoDecoder: String? = null
+    private var audioDecoder: String? = null
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -126,12 +129,30 @@ class FyPlayer(
 
     init {
         val renderers = DefaultRenderersFactory(ctx).setEnableDecoderFallback(true)
+        if (decoderMode == "sw") {
+            // software decoders first, hardware only when the phone has no software one for this format
+            renderers.setMediaCodecSelector { mime, secure, tunneling ->
+                MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling).sortedBy { if (it.softwareOnly) 0 else 1 }
+            }
+        }
         player = ExoPlayer.Builder(ctx, renderers)
             .setTrackSelector(selector)
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
         player.addListener(listener)
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                videoDecoder = decoderName
+                emit("decoder", decoderInfo())
+            }
+
+            override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+                audioDecoder = decoderName
+                emit("decoder", decoderInfo())
+            }
+        })
+        attachFx(player.audioSessionId)
         player.setMediaItem(MediaItem.fromUri(Uri.fromFile(File(path))))
         player.prepare()
         handler.postDelayed(ticker, 300L)
@@ -360,38 +381,215 @@ class FyPlayer(
 
     // ------------------------------------------------------------------ sound effects
 
-    private fun releaseFx() {
-        try { eq?.release() } catch (t: Throwable) {}
-        try { bass?.release() } catch (t: Throwable) {}
-        try { virt?.release() } catch (t: Throwable) {}
-        try { loud?.release() } catch (t: Throwable) {}
-        eq = null
-        bass = null
-        virt = null
-        loud = null
-    }
-
+    // FIX (session 17): effects were only attached in onAudioSessionIdChanged. ExoPlayer creates its audio session
+    // in the constructor, so that callback never came and equalizer / bass / surround / boost did NOTHING (UI only).
+    // Now they are attached right after the player is built (init) and again if the session ever changes.
     private fun attachFx(session: Int) {
         if (released) return
-        if (session == C.AUDIO_SESSION_ID_UNSET || session == 0) return
-        if (session == fxSession && eq != null) return
-        releaseFx()
-        fxSession = session
-        try { eq = Equalizer(0, session) } catch (t: Throwable) {}
-        try { bass = BassBoost(0, session) } catch (t: Throwable) {}
-        try { virt = Virtualizer(0, session) } catch (t: Throwable) {}
-        try { loud = LoudnessEnhancer(session) } catch (t: Throwable) {}
-        val s = fxSettings
-        if (s != null) applyFx(s)
-        emit("fxInfo", fxInfo())
+        if (fx.attach(session)) emit("fxInfo", fx.info())
     }
 
-    fun fxInfo(): Map<String, Any?> {
+    fun fxInfo(): Map<String, Any?> = fx.info()
+
+    fun applyFx(m: Map<String, Any?>) = fx.apply(m)
+
+    fun decoderInfo(): Map<String, Any?> = mapOf("video" to videoDecoder, "audio" to audioDecoder, "mode" to decoderMode)
+
+    // ------------------------------------------------------------------ end
+
+    fun release() {
+        if (released) return
+        released = true
+        handler.removeCallbacksAndMessages(null)
+        fx.release()
+        try { player.removeListener(listener) } catch (t: Throwable) {}
+        try { player.release() } catch (t: Throwable) {}
+    }
+}
+
+class FyVideoView(context: Context, private val p: FyPlayer?, useTexture: Boolean) : PlatformView {
+    private val sv: SurfaceView? = if (useTexture) null else SurfaceView(context)
+    private val tv: TextureView? = if (useTexture) TextureView(context) else null
+
+    init {
+        if (p != null) {
+            if (sv != null) p.attachSurfaceView(sv)
+            if (tv != null) p.attachTextureView(tv)
+        }
+    }
+
+    override fun getView(): View = sv ?: tv!!
+
+    override fun dispose() {
+        if (sv != null) p?.detachSurfaceView(sv)
+        if (tv != null) p?.detachTextureView(tv)
+    }
+}
+
+class FyVideoViewFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+    override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+        val m = args as? Map<*, *>
+        val id = (m?.get("id") as? Number)?.toInt() ?: -1
+        val useTexture = m?.get("texture") == true
+        return FyVideoView(context, Media3Engine.players[id], useTexture)
+    }
+}
+
+object Media3Engine {
+    val players = HashMap<Int, FyPlayer>()
+    private var nextId = 1
+    private var sessionFx: FxChain? = null
+    private var channel: MethodChannel? = null
+
+    fun register(engine: FlutterEngine, context: Context) {
+        val ch = MethodChannel(engine.dartExecutor.binaryMessenger, "fyleon/video")
+        channel = ch
+        val appContext = context.applicationContext
+        ch.setMethodCallHandler { call, result -> handle(appContext, call, result) }
+        engine.platformViewsController.registry.registerViewFactory("fyleon/video_view", FyVideoViewFactory())
+    }
+
+    private fun handle(context: Context, call: MethodCall, result: MethodChannel.Result) {
+        try {
+            if (call.method == "available") {
+                result.success(true)
+                return
+            }
+            if (call.method == "create") {
+                val path = call.argument<String>("path")
+                if (path == null) {
+                    result.error("arg", "no path", null)
+                    return
+                }
+                val id = nextId++
+                val mode = if (call.argument<String>("decoder") == "sw") "sw" else "hw"
+                players[id] = FyPlayer(context, id, { m -> channel?.invokeMethod("event", m) }, path, mode)
+                result.success(id)
+                return
+            }
+            // effects on ANOTHER player's audio session (audio-only / background mode uses just_audio)
+            if (call.method == "sessionFx") {
+                val session = call.argument<Int>("session") ?: 0
+                @Suppress("UNCHECKED_CAST")
+                val m = (call.argument<Map<String, Any?>>("fx")) ?: HashMap()
+                if (session <= 0) {
+                    result.success(null)
+                    return
+                }
+                if (sessionFx?.session != session) {
+                    sessionFx?.release()
+                    sessionFx = FxChain().also { it.attach(session) }
+                }
+                sessionFx?.apply(m)
+                result.success(sessionFx?.info())
+                return
+            }
+            if (call.method == "sessionFxRelease") {
+                sessionFx?.release()
+                sessionFx = null
+                result.success(true)
+                return
+            }
+            val id = call.argument<Int>("id")
+            val p = if (id == null) null else players[id]
+            if (p == null) {
+                result.success(false)
+                return
+            }
+            when (call.method) {
+                "play" -> p.play()
+                "pause" -> p.pause()
+                "seekTo" -> p.seekTo(call.argument<Number>("ms")?.toLong() ?: 0L)
+                "speed" -> p.setSpeed(call.argument<Number>("v")?.toDouble() ?: 1.0)
+                "volume" -> p.setVolume(call.argument<Number>("v")?.toDouble() ?: 1.0)
+                "loop" -> p.setLooping(call.argument<Boolean>("on") == true)
+                "skipSilence" -> p.setSkipSilence(call.argument<Boolean>("on") == true)
+                "tracks" -> {
+                    result.success(p.currentTracks())
+                    return
+                }
+                "selectTrack" -> p.selectTrack(
+                    call.argument<String>("kind") ?: "audio",
+                    call.argument<Int>("group") ?: 0,
+                    call.argument<Int>("track") ?: 0,
+                )
+                "disableTrack" -> p.disableType(call.argument<String>("kind") ?: "text")
+                "autoTrack" -> p.autoType(call.argument<String>("kind") ?: "audio")
+                "maxSize" -> p.setMaxVideoSize(call.argument<Int>("w") ?: 0, call.argument<Int>("h") ?: 0)
+                "enhance" -> {
+                    val tex = p.setEnhance(
+                        call.argument<Number>("c")?.toDouble() ?: 0.0,
+                        call.argument<Number>("b")?.toDouble() ?: 0.0,
+                        call.argument<Number>("s")?.toDouble() ?: 0.0,
+                    )
+                    result.success(tex)
+                    return
+                }
+                "audioFx" -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val m = (call.arguments as? Map<String, Any?>) ?: HashMap()
+                    p.applyFx(m)
+                }
+                "fxInfo" -> {
+                    result.success(p.fxInfo())
+                    return
+                }
+                "decoderInfo" -> {
+                    result.success(p.decoderInfo())
+                    return
+                }
+                "dispose" -> {
+                    p.release()
+                    players.remove(id)
+                }
+                else -> {
+                    result.notImplemented()
+                    return
+                }
+            }
+            result.success(true)
+        } catch (t: Throwable) {
+            result.error("engine", t.message, null)
+        }
+    }
+}
+
+/**
+ * Android sound effects on one audio session: Equalizer, BassBoost, Virtualizer (surround), LoudnessEnhancer (boost).
+ * Priority 1000 so Fyleon gets control even when another app (Dolby, a system EQ...) also has effects on.
+ * Every call is wrapped: a phone without one effect just skips that effect.
+ */
+class FxChain {
+    var session = 0
+        private set
+    private var eq: Equalizer? = null
+    private var bass: BassBoost? = null
+    private var virt: Virtualizer? = null
+    private var loud: LoudnessEnhancer? = null
+    private var last: Map<String, Any?>? = null
+
+    /** true when (re)attached to a new session. */
+    fun attach(newSession: Int): Boolean {
+        if (newSession == C.AUDIO_SESSION_ID_UNSET || newSession <= 0) return false
+        if (newSession == session && eq != null) return false
+        release()
+        session = newSession
+        try { eq = Equalizer(1000, newSession) } catch (t: Throwable) {}
+        try { bass = BassBoost(1000, newSession) } catch (t: Throwable) {}
+        try { virt = Virtualizer(1000, newSession) } catch (t: Throwable) {}
+        try { loud = LoudnessEnhancer(newSession) } catch (t: Throwable) {}
+        last?.let { apply(it) }
+        return true
+    }
+
+    fun info(): Map<String, Any?> {
         val bands = ArrayList<Map<String, Any?>>()
         val presets = ArrayList<String>()
         val e = eq
+        var control = false
         if (e != null) {
             try {
+                control = e.hasControl()
                 val range = e.bandLevelRange
                 val n = e.numberOfBands.toInt()
                 for (b in 0 until n) {
@@ -415,6 +613,8 @@ class FyPlayer(
             "bass" to (try { bass?.strengthSupported ?: false } catch (t: Throwable) { false }),
             "virtualizer" to (try { virt?.strengthSupported ?: false } catch (t: Throwable) { false }),
             "loudness" to (loud != null),
+            "control" to control,
+            "session" to session,
         )
     }
 
@@ -422,8 +622,8 @@ class FyPlayer(
      * m: eq (bool), preset (int, -1 = use levels), levels (list of millibel per band),
      * bass (0..1000), virt (0..1000), loud (0..2000 millibel of extra volume)
      */
-    fun applyFx(m: Map<String, Any?>) {
-        fxSettings = m
+    fun apply(m: Map<String, Any?>) {
+        last = m
         try {
             val e = eq
             if (e != null) {
@@ -478,132 +678,15 @@ class FyPlayer(
         }
     }
 
-    // ------------------------------------------------------------------ end
-
     fun release() {
-        if (released) return
-        released = true
-        handler.removeCallbacksAndMessages(null)
-        releaseFx()
-        try { player.removeListener(listener) } catch (t: Throwable) {}
-        try { player.release() } catch (t: Throwable) {}
-    }
-}
-
-class FyVideoView(context: Context, private val p: FyPlayer?, useTexture: Boolean) : PlatformView {
-    private val sv: SurfaceView? = if (useTexture) null else SurfaceView(context)
-    private val tv: TextureView? = if (useTexture) TextureView(context) else null
-
-    init {
-        if (p != null) {
-            if (sv != null) p.attachSurfaceView(sv)
-            if (tv != null) p.attachTextureView(tv)
-        }
-    }
-
-    override fun getView(): View = sv ?: tv!!
-
-    override fun dispose() {
-        if (sv != null) p?.detachSurfaceView(sv)
-        if (tv != null) p?.detachTextureView(tv)
-    }
-}
-
-class FyVideoViewFactory : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
-    override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
-        val m = args as? Map<*, *>
-        val id = (m?.get("id") as? Number)?.toInt() ?: -1
-        val useTexture = m?.get("texture") == true
-        return FyVideoView(context, Media3Engine.players[id], useTexture)
-    }
-}
-
-object Media3Engine {
-    val players = HashMap<Int, FyPlayer>()
-    private var nextId = 1
-    private var channel: MethodChannel? = null
-
-    fun register(engine: FlutterEngine, context: Context) {
-        val ch = MethodChannel(engine.dartExecutor.binaryMessenger, "fyleon/video")
-        channel = ch
-        val appContext = context.applicationContext
-        ch.setMethodCallHandler { call, result -> handle(appContext, call, result) }
-        engine.platformViewsController.registry.registerViewFactory("fyleon/video_view", FyVideoViewFactory())
-    }
-
-    private fun handle(context: Context, call: MethodCall, result: MethodChannel.Result) {
-        try {
-            if (call.method == "available") {
-                result.success(true)
-                return
-            }
-            if (call.method == "create") {
-                val path = call.argument<String>("path")
-                if (path == null) {
-                    result.error("arg", "no path", null)
-                    return
-                }
-                val id = nextId++
-                players[id] = FyPlayer(context, id, { m -> channel?.invokeMethod("event", m) }, path)
-                result.success(id)
-                return
-            }
-            val id = call.argument<Int>("id")
-            val p = if (id == null) null else players[id]
-            if (p == null) {
-                result.success(false)
-                return
-            }
-            when (call.method) {
-                "play" -> p.play()
-                "pause" -> p.pause()
-                "seekTo" -> p.seekTo(call.argument<Number>("ms")?.toLong() ?: 0L)
-                "speed" -> p.setSpeed(call.argument<Number>("v")?.toDouble() ?: 1.0)
-                "volume" -> p.setVolume(call.argument<Number>("v")?.toDouble() ?: 1.0)
-                "loop" -> p.setLooping(call.argument<Boolean>("on") == true)
-                "skipSilence" -> p.setSkipSilence(call.argument<Boolean>("on") == true)
-                "tracks" -> {
-                    result.success(p.currentTracks())
-                    return
-                }
-                "selectTrack" -> p.selectTrack(
-                    call.argument<String>("kind") ?: "audio",
-                    call.argument<Int>("group") ?: 0,
-                    call.argument<Int>("track") ?: 0,
-                )
-                "disableTrack" -> p.disableType(call.argument<String>("kind") ?: "text")
-                "autoTrack" -> p.autoType(call.argument<String>("kind") ?: "audio")
-                "maxSize" -> p.setMaxVideoSize(call.argument<Int>("w") ?: 0, call.argument<Int>("h") ?: 0)
-                "enhance" -> {
-                    val tex = p.setEnhance(
-                        call.argument<Number>("c")?.toDouble() ?: 0.0,
-                        call.argument<Number>("b")?.toDouble() ?: 0.0,
-                        call.argument<Number>("s")?.toDouble() ?: 0.0,
-                    )
-                    result.success(tex)
-                    return
-                }
-                "audioFx" -> {
-                    @Suppress("UNCHECKED_CAST")
-                    val m = (call.arguments as? Map<String, Any?>) ?: HashMap()
-                    p.applyFx(m)
-                }
-                "fxInfo" -> {
-                    result.success(p.fxInfo())
-                    return
-                }
-                "dispose" -> {
-                    p.release()
-                    players.remove(id)
-                }
-                else -> {
-                    result.notImplemented()
-                    return
-                }
-            }
-            result.success(true)
-        } catch (t: Throwable) {
-            result.error("engine", t.message, null)
-        }
+        try { eq?.release() } catch (t: Throwable) {}
+        try { bass?.release() } catch (t: Throwable) {}
+        try { virt?.release() } catch (t: Throwable) {}
+        try { loud?.release() } catch (t: Throwable) {}
+        eq = null
+        bass = null
+        virt = null
+        loud = null
+        session = 0
     }
 }

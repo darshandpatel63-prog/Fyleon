@@ -45,6 +45,9 @@ abstract class FyController extends ChangeNotifier {
   /// Equalizer bands etc. (null until the phone reports them).
   final ValueNotifier<FxInfo?> fxInfo = ValueNotifier<FxInfo?>(null);
 
+  /// Which decoders are used (quality engine reports them; the standard engine says 'std').
+  late final ValueNotifier<DecoderUse> decoderUse = ValueNotifier<DecoderUse>(DecoderUse(mode: isNative ? 'hw' : 'std'));
+
   Future<void> selectTrack(FyTrack track) async {}
 
   Future<void> disableTrack(String kind) async {}
@@ -67,6 +70,7 @@ abstract class FyController extends ChangeNotifier {
   void dispose() {
     cueText.dispose();
     fxInfo.dispose();
+    decoderUse.dispose();
     super.dispose();
   }
 }
@@ -134,9 +138,10 @@ class VideoPlayerAdapter extends FyController {
 
 /// Opens [path] with the quality engine when wanted and possible, otherwise (or when it fails to start)
 /// with the standard engine. Throws only when BOTH fail (damaged / unsupported file).
-Future<FyController> openController(String path, {required bool preferQuality}) async {
+/// [decoder] 'hw' (hardware first) or 'sw' (software first), quality engine only.
+Future<FyController> openController(String path, {required bool preferQuality, String decoder = 'hw'}) async {
   if (preferQuality && isAndroid) {
-    final n = await NativeFyController.create(path);
+    final n = await NativeFyController.create(path, decoder: decoder);
     if (n != null) {
       try {
         await n.initialize();

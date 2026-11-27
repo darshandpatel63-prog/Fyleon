@@ -1,6 +1,6 @@
 # HANDOVER (read this first in every new chat)
 
-Last updated: 2026-11-27, end of session 16 (video v3 + preview first + Download copies + battery; sessions 15, 14, 13, 12, 11, 10, 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
+Last updated: 2026-11-27, end of session 17 (video v3.1; session 16 = video v3; sessions 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
 
 ## Rules for the next session
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
@@ -212,6 +212,26 @@ Done:
 - Tests: `test/session8_test.dart` (toolbar layout, crop math, rotate/crop with the image package, apps filter, Dash helpers, loopback
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
+
+## Session 17: Video v3.1 (owner: "start v3.1, add all video features, check if bass / equalizer really work")
+Owner first sent a CI screenshot of the session 16 build: Analyze, Test and Build APK (debug) PASSED (session 16 code compiles). Only
+`actions/upload-artifact` failed ("Artifact storage quota has been hit"). Session 16b: `.github/workflows/android.yml` no longer uploads artifacts;
+the APK always goes to a GitHub release (draft by default on manual runs, input `draft_release`; tag pushes stay drafts; debug = pre-release).
+Then v3.1 (code written, NOT compiled/run):
+- **Sound effects were UI only** (see VIDEO_V3_PLAN.md 11.1): effects attached only in `onAudioSessionIdChanged`, which ExoPlayer never fires for its
+  constructor session. Kotlin: new `FxChain` class (Media3Engine.kt) used by FyPlayer (attached in init) and by `sessionFx` / `sessionFxRelease`
+  (audio-only mode through just_audio's `androidAudioSessionIdStream`). Priority 1000, `hasControl()` reported. Dart fetches `fxInfo` after create.
+  `MODIFY_AUDIO_SETTINGS` + `WRITE_EXTERNAL_STORAGE (maxSdk 28)` added in `tool/patch_android.py` and the committed manifest.
+- **HW / SW decoder** chip (top bar) + setting `decoder` (JSON `dec`): `create` gets `decoder`, SW = `MediaCodecSelector` sorted software first;
+  `AnalyticsListener` sends real decoder names (`decoder` event -> `FyController.decoderUse`, `DecoderUse.chip`). Standard player = "STD".
+- Double tap adds up (`accumulateSkip`), clock + battery (`NativeBridge.battery()`), fine speed slider, sleep "Custom time", stale texts in Video details fixed.
+- Tests: `test/session17_test.dart`.
+## Next steps (session 17 view)
+1. Run "Android Build" (debug) with this ZIP; APK is in Releases. Send the log if it fails (risks: VIDEO_V3_PLAN.md section 10).
+2. Phone test: Sound & picture > Equalizer preset / Bass / Boost -> the sound MUST change; Video details shows "Sound effects: working on audio session N".
+   Audio only (headphones button) + leave the app -> effects still on. HW/SW chip: switch on a video, Video details shows the decoder name.
+   Plus the session 16 list (VIDEO_V3_PLAN.md section 8).
+3. Then v3.2 (in-app mini player, network streams) or Gallery v1 - owner decides.
 
 ## Session 16: Video v3 (owner sent 2 screen recordings: Fyleon replay bug + MX Player) - code written, NOT compiled/run
 Plan: `VIDEO_V3_PLAN.md` (what MX shows vs Fyleon, rules, test list, risks). Done:

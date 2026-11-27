@@ -43,7 +43,7 @@ class NativeFyController extends FyController {
   final ValueNotifier<bool> _useTexture = ValueNotifier<bool>(false);
   bool _disposed = false;
 
-  static Future<NativeFyController?> create(String path) async {
+  static Future<NativeFyController?> create(String path, {String decoder = 'hw'}) async {
     if (!isAndroid || unavailable) return null;
     _ensureHandler();
     try {
@@ -52,15 +52,25 @@ class NativeFyController extends FyController {
         unavailable = true;
         return null;
       }
-      final id = await _ch.invokeMethod<int>('create', {'path': path});
+      final id = await _ch.invokeMethod<int>('create', {'path': path, 'decoder': decoder});
       if (id == null) return null;
       final c = NativeFyController._(id);
       _players[id] = c;
+      c.decoderUse.value = DecoderUse(mode: decoder == 'sw' ? 'sw' : 'hw');
+      // the effects are attached inside 'create' (before Dart knew the id): ask for their info now
+      unawaited(c._fetchFxInfo());
       return c;
     } catch (_) {
       unavailable = true;
       return null;
     }
+  }
+
+  Future<void> _fetchFxInfo() async {
+    try {
+      final m = await _ch.invokeMethod<Map<Object?, Object?>>('fxInfo', {'id': id});
+      if (m != null && !_disposed) fxInfo.value = FxInfo.fromMap(m);
+    } catch (_) {}
   }
 
   @override
@@ -120,6 +130,8 @@ class NativeFyController extends FyController {
         _set(_v.copyWith(isPlaying: false, position: _v.duration));
       case 'fxInfo':
         fxInfo.value = FxInfo.fromMap(m);
+      case 'decoder':
+        decoderUse.value = DecoderUse.fromMap(m);
       case 'error':
         final text = describeNativeError((m['code'] as String?) ?? '');
         if (!_ready.isCompleted) _ready.completeError(StateError(text));
@@ -252,4 +264,23 @@ class NativeVideoView extends StatelessWidget {
       },
     );
   }
+}
+
+/// Sound effects on ANOTHER player's Android audio session (used for audio-only / background mode, which plays through
+/// just_audio). Returns what the phone supports, or null when not possible. Session 17.
+Future<FxInfo?> applySessionFx(int session, Map<String, Object?> fx) async {
+  if (!isAndroid || session <= 0) return null;
+  try {
+    final m = await _ch.invokeMethod<Map<Object?, Object?>>('sessionFx', {'session': session, 'fx': fx});
+    return m == null ? null : FxInfo.fromMap(m);
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<void> releaseSessionFx() async {
+  if (!isAndroid) return;
+  try {
+    await _ch.invokeMethod<Object?>('sessionFxRelease');
+  } catch (_) {}
 }

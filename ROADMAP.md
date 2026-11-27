@@ -33,6 +33,7 @@ Fyleon is not only a viewer. It is **a complete file manager + file creator + co
 - [x] Open With Fyleon intent (session 6)
 - [x] Session 8: viewer toolbar, photo editor, Apps screen, background audio, Fyleon Dash (Wi-Fi/hotspot) - code written, to be compiled
 - [x] Session 16: video v3 (MX tools, auto pop-up, exit interstitial, replay fix), preview-first setting, public Download copies, battery saver - code written, to be compiled
+- [x] Session 17: video v3.1 (real sound effects, HW/SW decoder, double tap adds up, clock/battery, fine speed) - code written, to be compiled
 - [ ] Dash phase 2: Nearby Connections (Bluetooth + Wi-Fi Direct), encryption, resume
 - [ ] Real AdMob ids, privacy policy, Play listing
 - [ ] Play internal testing -> production

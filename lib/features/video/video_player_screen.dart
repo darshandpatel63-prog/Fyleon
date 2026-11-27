@@ -136,6 +136,14 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
   final Stopwatch _watched = Stopwatch(); // real playing time (for the exit ad rule)
   AdService? _ads; // read in initState: ref must not be used in dispose()
 
+  // v3.1
+  late String _decMode = _s.decoder; // 'hw' | 'sw' (quality engine decoders)
+  StreamSubscription<int?>? _audioFxSub; // sound effects in audio-only mode
+  FxInfo? _audioFxInfo;
+  int _dtTotal = 0; // double tap: running skip total
+  DateTime? _dtAt;
+  (int, bool)? _battery;
+
   // window changes we made (only these are undone on exit)
   bool _immersiveOn = false;
   bool _orientationTouched = false;
@@ -190,6 +198,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     if (_s.keepScreenOn) NativeBridge.instance.keepScreenOn(true);
     NativeBridge.instance.getBrightness().then((v) => _bright = v);
     NativeBridge.instance.getVolume().then((v) => _vol = v ?? _vol);
+    _refreshBattery();
     _open(widget.item);
     WidgetsBinding.instance.addPostFrameCallback((_) => _loadQueue());
   }
@@ -215,6 +224,8 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     if (visible) _ads?.onVideoClosed(_watched.elapsed);
     _audioPosSub?.cancel();
     _audioStateSub?.cancel();
+    _audioFxSub?.cancel();
+    if (_audioMode) releaseSessionFx();
     _saveProgress();
     final c = _c;
     c?.removeListener(_onTick);
@@ -622,10 +633,11 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     _pos.value = t;
   }
 
-  Future<void> _seekBy(int seconds, {Alignment hudAt = Alignment.center}) async {
+  Future<void> _seekBy(int seconds, {Alignment hudAt = Alignment.center, int? shownSeconds}) async {
     final cur = _pos.value;
     await _seekTo(cur + Duration(seconds: seconds));
-    _showHud(_Hud(seconds < 0 ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded, '${seconds > 0 ? '+' : ''}$seconds s', alignment: hudAt));
+    final shown = shownSeconds ?? seconds;
+    _showHud(_Hud(seconds < 0 ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded, '${shown > 0 ? '+' : ''}$shown s', alignment: hudAt));
     _scheduleHide();
   }
 
@@ -669,6 +681,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     try {
       await AudioEngine.instance.load(_item.path, _item.name, start: pos);
       await _ap.setSpeed(_speed);
+      // equalizer / bass / surround / boost also in audio-only and background mode (session 17)
+      final bands = c.fxInfo.value?.bands ?? const <FxBand>[];
+      await _audioFxSub?.cancel();
+      _audioFxSub = _ap.androidAudioSessionIdStream.listen((sid) async {
+        if (sid == null || sid <= 0) return;
+        _audioFxInfo = await applySessionFx(sid, buildAudioFx(_s.fx, bands));
+      });
       _audioPosSub = _ap.positionStream.listen((d) => _pos.value = d);
       _audioStateSub = _ap.playerStateStream.listen((st) {
         final playing = st.playing && st.processingState != ProcessingState.completed;
@@ -684,6 +703,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
   Future<void> _toVideoCleanup() async {
     await _audioPosSub?.cancel();
     await _audioStateSub?.cancel();
+    await _audioFxSub?.cancel();
+    _audioFxSub = null;
+    _audioFxInfo = null;
+    await releaseSessionFx();
     _audioPosSub = null;
     _audioStateSub = null;
     await AudioEngine.instance.stop();
@@ -947,7 +970,10 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
 
   void _toggleControls() {
     setState(() => _controls = !_controls);
-    if (_controls) _scheduleHide();
+    if (_controls) {
+      _scheduleHide();
+      _refreshBattery();
+    }
   }
 
   void _showHud(_Hud h, {int ms = 900}) {
@@ -1073,10 +1099,13 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     if (_locked || !_s.gestures) return;
     final w = _box.width;
     final x = _tapAt.dx;
-    if (_s.doubleTapSkip && x < w * 0.35) {
-      _seekBy(-_s.skipSeconds, hudAt: Alignment.centerLeft);
-    } else if (_s.doubleTapSkip && x > w * 0.65) {
-      _seekBy(_s.skipSeconds, hudAt: Alignment.centerRight);
+    if (_s.doubleTapSkip && (x < w * 0.35 || x > w * 0.65)) {
+      // taps in the same direction add up: +10, +20, +30 s (YouTube / MX style)
+      final step = x < w * 0.35 ? -_s.skipSeconds : _s.skipSeconds;
+      final now = DateTime.now();
+      _dtTotal = accumulateSkip(previousTotal: _dtTotal, previousAt: _dtAt, now: now, step: step);
+      _dtAt = now;
+      _seekBy(step, hudAt: step < 0 ? Alignment.centerLeft : Alignment.centerRight, shownSeconds: _dtTotal);
     } else {
       _togglePlay();
       _showHud(_Hud(_isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded, _isPlaying ? 'Pause' : 'Play'), ms: 600);
@@ -1103,7 +1132,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     final scheme = Theme.of(context).colorScheme;
     String line(String a, String b) => '$a: $b';
     final rows = <String>[
-      line('Engine', _c == null ? '-' : (_c!.isNative ? 'Quality engine (Media3)' : 'Standard player')),
+      line('Engine', _c == null ? '-' : (_c!.isNative ? 'Quality engine (Media3), ${_decMode == 'sw' ? 'software decoders first (SW)' : 'hardware decoders first (HW)'}' : 'Standard player')),
+      if (_c != null && _c!.isNative && _c!.decoderUse.value.video != null) line('Decoder in use (video)', _c!.decoderUse.value.video!),
+      if (_c != null && _c!.isNative && _c!.decoderUse.value.audio != null) line('Decoder in use (audio)', _c!.decoderUse.value.audio!),
+      if (_c != null && _c!.isNative)
+        line('Sound effects', (_c!.fxInfo.value?.anyEffect ?? false)
+            ? 'working on audio session ${_c!.fxInfo.value!.session}${_c!.fxInfo.value!.control ? '' : ' (another app controls the equalizer)'}'
+            : 'not available on this phone'),
+      if (_c != null && !_c!.isNative) line('Sound effects', 'only with the quality engine'),
+      if (_audioMode) line('Sound effects (audio only)', (_audioFxInfo?.anyEffect ?? false) ? 'working' : 'not available in audio-only mode on this phone'),
       line('Name', _item.name),
       line('Size', formatSize(_item.size)),
       line('Folder', p.dirname(_item.path)),
@@ -1142,15 +1179,15 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
               const Text('Video details', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
               const SizedBox(height: 10),
               for (final r in rows) Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: SelectableText(r, style: TextStyle(color: scheme.onSurface, fontSize: 13.5))),
-              if (i != null && i.text.isNotEmpty)
+              if (i != null && i.text.isNotEmpty && !(_c?.isNative ?? false))
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Text('Subtitle tracks inside the video cannot be shown yet. Use a .srt/.vtt/.ass file instead.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+                  child: Text('The standard player cannot show subtitle tracks inside the video. Use the quality engine (HW / SW chip) or a .srt/.vtt/.ass file.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
                 ),
-              if (i != null && i.audio.length > 1)
+              if (i != null && i.audio.length > 1 && !(_c?.isNative ?? false))
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Text('This video has several audio tracks. Choosing a track needs the next engine step.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+                  child: Text('This video has several audio tracks. Choose one with the quality engine (Sound & picture).', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
                 ),
             ],
           ),
@@ -1369,13 +1406,16 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
         title: const Text('Sleep timer'),
         children: [
           for (final m in const [15, 30, 45, 60, 90]) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, m), child: Text('Pause in $m minutes')),
+          SimpleDialogOption(onPressed: () => Navigator.pop(ctx, -2), child: const Text('Custom time...')),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, -1), child: const Text('Stop after this video')),
           SimpleDialogOption(onPressed: () => Navigator.pop(ctx, 0), child: const Text('Off')),
         ],
       ),
     );
     if (choice == null) return;
-    if (choice == 0) {
+    if (choice == -2) {
+      await _customSleep();
+    } else if (choice == 0) {
       _setSleep(null);
     } else if (choice == -1) {
       _setSleep(null, atEnd: true);
@@ -1390,7 +1430,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
   /// Opens the video with the quality engine (when wanted) or the standard one. null = it failed (the error screen is shown).
   Future<FyController?> _tryOpen(FileItem item) async {
     try {
-      return await openController(item.path, preferQuality: _s.qualityEngine && !_forceStandard);
+      return await openController(item.path, preferQuality: _s.qualityEngine && !_forceStandard, decoder: _decMode);
     } catch (e) {
       final info = await NativeBridge.instance.videoInfo(item.path);
       if (!mounted) return null;
@@ -1503,6 +1543,81 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
     }
   }
 
+  // ------------------------------------------------------------------ v3.1: decoder chip, battery, clock
+
+  Future<void> _refreshBattery() async {
+    final b = await NativeBridge.instance.battery();
+    if (mounted && b != _battery) setState(() => _battery = b);
+  }
+
+  String _statusText() {
+    final t = TimeOfDay.now();
+    final clock = MaterialLocalizations.of(context).formatTimeOfDay(t, alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
+    final b = _battery;
+    return b == null ? clock : '$clock  ${b.$1}%${b.$2 ? '+' : ''}';
+  }
+
+  /// MX-style HW / SW: reopen the same video at the same place with other decoders (or the standard player).
+  Future<void> _switchDecoder(String mode) async {
+    _resumeOverride = _pos.value;
+    if (mode == 'std') {
+      _forceStandard = true;
+      _toast('Standard player');
+    } else {
+      _forceStandard = false;
+      NativeFyController.unavailable = false;
+      _decMode = mode;
+      await ref.read(videoSettingsProvider.notifier).update((s) => s.copyWith(decoder: mode, qualityEngine: true));
+      if (!mounted) return;
+      _s = ref.read(videoSettingsProvider);
+      _toast(mode == 'sw' ? 'SW decoder: software first' : 'HW decoder: hardware first');
+    }
+    await _open(_item);
+  }
+
+  Widget _decoderChip(FyController c) {
+    return ValueListenableBuilder<DecoderUse>(
+      valueListenable: c.decoderUse,
+      builder: (context, d, _) => PopupMenuButton<String>(
+        tooltip: 'Decoder (HW / SW)',
+        onOpened: () => _hideTimer?.cancel(),
+        onSelected: (v) {
+          _switchDecoder(v);
+          _scheduleHide();
+        },
+        itemBuilder: (context) => [
+          CheckedPopupMenuItem(value: 'hw', checked: c.isNative && _decMode == 'hw', child: const Text('HW: hardware decoder (best battery)')),
+          CheckedPopupMenuItem(value: 'sw', checked: c.isNative && _decMode == 'sw', child: const Text('SW: software decoder (if the picture is broken)')),
+          CheckedPopupMenuItem(value: 'std', checked: !c.isNative, child: const Text('Standard player')),
+        ],
+        child: Container(
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(border: Border.all(color: Colors.white70), borderRadius: BorderRadius.circular(6)),
+          child: Text(d.chip, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w800)),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _customSleep() async {
+    var minutes = 20.0;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, set) => AlertDialog(
+          title: Text('Pause in ${minutes.round()} minutes'),
+          content: Slider(value: minutes, min: 1, max: 240, divisions: 239, label: '${minutes.round()} min', onChanged: (v) => set(() => minutes = v)),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Start')),
+          ],
+        ),
+      ),
+    );
+    if (ok == true) _setSleep(Duration(minutes: minutes.round()));
+  }
+
   // ------------------------------------------------------------------ v3 quick tools
 
   Future<void> _runTool(VideoTool t) async {
@@ -1575,16 +1690,37 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            alignment: WrapAlignment.center,
-            children: [
-              for (final s in const [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0])
-                ChoiceChip(label: Text('${s}x'), selected: s == _speed, onSelected: (_) => Navigator.pop(ctx, s)),
-            ],
+        child: StatefulBuilder(
+          builder: (ctx, set) => Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Speed ${_speed.toStringAsFixed(2)}x', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                // fine speed (MX style): 0.25x .. 4x in 0.05 steps, applied while sliding
+                Slider(
+                  value: _speed.clamp(0.25, 4.0).toDouble(),
+                  min: 0.25,
+                  max: 4.0,
+                  divisions: 75,
+                  label: '${_speed.toStringAsFixed(2)}x',
+                  onChanged: (v) {
+                    final r = (v * 20).round() / 20;
+                    _setSpeed(r);
+                    set(() {});
+                  },
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    for (final s in const [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0])
+                      ChoiceChip(label: Text('${s}x'), selected: s == _speed, onSelected: (_) => Navigator.pop(ctx, s)),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1986,7 +2122,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
 
     final c = _c!;
     final sleepText = _sleepAtEnd ? 'sleep: after this video' : (_sleepAt != null ? 'sleep timer on' : null);
-    final queueText = [if (_queue.length > 1) '${_qIndex + 1} / ${_queue.length}', if (sleepText != null) sleepText].join('  -  ');
+    final queueText = [_statusText(), if (_queue.length > 1) '${_qIndex + 1} / ${_queue.length}', if (sleepText != null) sleepText].join('  -  ');
     return Positioned.fill(
       child: AnimatedSwitcher(
         duration: const Duration(milliseconds: 150),
@@ -2013,6 +2149,7 @@ class _VideoPlayerScreenState extends ConsumerState<VideoPlayerScreen> with Widg
                           ],
                         ),
                       ),
+                      if (isAndroid) _decoderChip(c),
                       IconButton(
                         tooltip: 'Subtitles',
                         color: _cues.isNotEmpty && _subOn ? Theme.of(context).colorScheme.primaryContainer : Colors.white,

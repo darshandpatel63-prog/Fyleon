@@ -80,6 +80,12 @@ Legend: [x] done in code (untested on device) | [ ] planned
 - Files shared TO Fyleon ("Share" / "Send to") and files received with Dash are kept in the phone's Download/Fyleon (Shared) folder (MediaStore)
 - Battery saver (Auto / On / Off), smaller image memory, no polling thumbnails, no thumbnail work in the background
 
+## Session 17: Video v3.1 (code written, awaiting compile + device test) - VIDEO_V3_PLAN.md section 11
+- Equalizer / bass / surround / volume boost now REALLY work (were UI only): quality engine + audio-only mode; permission added
+- HW / SW decoder chip + default decoder setting, real decoder names in Video details
+- Double tap adds up (+10/+20/+30 s), clock + battery in the player, fine speed slider (0.05 steps), custom sleep timer
+- Build workflow: APK only in a GitHub release (no Actions artifacts)
+
 ## Ideas taken from other file managers
 (From general knowledge of Google Files, Xiaomi/MIUI, Samsung My Files, Oppo/Realme (ColorOS), iOS Files, Windows Explorer,
 macOS Finder, Linux file managers. Own UI and names; nothing copied.)

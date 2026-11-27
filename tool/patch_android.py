@@ -339,6 +339,10 @@ def patch_extras(cfg):
         "REQUEST_DELETE_PACKAGES",
     ):
         text = set_permission(text, name, True)
+    # Session 17: video sound effects (equalizer / bass / surround / boost) need MODIFY_AUDIO_SETTINGS on many phones.
+    text = set_permission(text, "MODIFY_AUDIO_SETTINGS", True)
+    # Session 17: Android 9 and older need this to write the public copies (Download/Fyleon, Pictures/Fyleon screenshots).
+    text = set_permission(text, "WRITE_EXTERNAL_STORAGE", True, 'android:maxSdkVersion="28"')
     # "Usage access" (user switches it on in Settings): gives app sizes, cache sizes, last used.
     text = set_permission(text, "PACKAGE_USAGE_STATS", True, 'tools:ignore="ProtectedPermissions"')
     # Play restricted permission. OFF by default. File managers may request it in the Play Console declaration.

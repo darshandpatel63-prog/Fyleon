@@ -151,13 +151,22 @@ class FyTrack {
 
 /// What the phone's sound effects can do (equalizer bands, presets, bass / surround / loudness).
 class FxInfo {
-  const FxInfo({this.bands = const [], this.presets = const [], this.bass = false, this.virtualizer = false, this.loudness = false});
+  const FxInfo({this.bands = const [], this.presets = const [], this.bass = false, this.virtualizer = false, this.loudness = false, this.control = true, this.session = 0});
 
   final List<FxBand> bands;
   final List<String> presets;
   final bool bass;
   final bool virtualizer;
   final bool loudness;
+
+  /// false = another app (Dolby, a system equalizer...) holds the equalizer: our changes may not be heard.
+  final bool control;
+
+  /// Android audio session the effects are attached to (0 = none).
+  final int session;
+
+  /// true when at least one effect really exists on the phone.
+  bool get anyEffect => bands.isNotEmpty || bass || virtualizer || loudness;
 
   static FxInfo fromMap(Map<Object?, Object?> m) {
     int i(Object? v) => v is num ? v.toInt() : 0;
@@ -176,8 +185,42 @@ class FxInfo {
       bass: m['bass'] == true,
       virtualizer: m['virtualizer'] == true,
       loudness: m['loudness'] == true,
+      control: m['control'] != false,
+      session: i(m['session']),
     );
   }
+}
+
+/// Which decoders the quality engine really uses (MX-style HW / SW chip).
+class DecoderUse {
+  const DecoderUse({this.mode = 'hw', this.video, this.audio});
+
+  /// 'hw' = hardware first, 'sw' = software first, 'std' = standard engine (the phone's default player).
+  final String mode;
+  final String? video;
+  final String? audio;
+
+  /// Software decoders on Android are named c2.android.* / OMX.google.* / *ffmpeg*.
+  static bool isSoftwareName(String? name) {
+    if (name == null) return false;
+    final n = name.toLowerCase();
+    return n.startsWith('c2.android.') || n.startsWith('omx.google.') || n.contains('ffmpeg') || n.contains('.sw.');
+  }
+
+  /// Chip text: HW, SW (asked) or "HW*" when software was asked but the phone only had a hardware decoder (or the reverse).
+  String get chip {
+    if (mode == 'std') return 'STD';
+    final asked = mode == 'sw' ? 'SW' : 'HW';
+    if (video == null) return asked;
+    final real = isSoftwareName(video) ? 'SW' : 'HW';
+    return real == asked ? asked : '$asked*';
+  }
+
+  static DecoderUse fromMap(Map<Object?, Object?> m) => DecoderUse(
+        mode: m['mode'] == 'sw' ? 'sw' : 'hw',
+        video: m['video'] as String?,
+        audio: m['audio'] as String?,
+      );
 }
 
 /// Plain words for the error codes of the quality engine.

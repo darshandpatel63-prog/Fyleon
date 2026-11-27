@@ -248,6 +248,16 @@ class MainActivity : AudioServiceActivity() {
                         runOnUiThread { result.success(out) }
                     }
                 }
+                "battery" -> {
+                    try {
+                        val bm = getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+                        val level = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                        val charging = if (Build.VERSION.SDK_INT >= 23) bm.isCharging else false
+                        result.success(mapOf("level" to level, "charging" to charging))
+                    } catch (e: Exception) {
+                        result.success(null)
+                    }
+                }
                 "isPowerSave" -> {
                     try {
                         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager

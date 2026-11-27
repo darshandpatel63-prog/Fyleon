@@ -180,6 +180,14 @@ class _QualitySheetState extends State<_QualitySheet> {
                     return Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (!info.anyEffect)
+                          Text('This phone gives apps no sound effects (equalizer, bass, boost).', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+                        if (info.anyEffect && !info.control)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text('Another app (Dolby, a system equalizer...) also controls the sound. If you hear no change, switch that one off.',
+                                style: TextStyle(color: scheme.error, fontSize: 12.5)),
+                          ),
                         if (info.loudness) _slider('Volume boost  +${_fx.boostDb} dB', _fx.boostDb.toDouble(), 0, 12, (v) => _change(_fx.copyWith(boostDb: v.round())), divisions: 12),
                         if (info.bands.isNotEmpty) ...[
                           SwitchListTile(

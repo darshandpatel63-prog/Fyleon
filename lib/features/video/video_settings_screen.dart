@@ -55,6 +55,12 @@ class VideoSettingsScreen extends ConsumerWidget {
           section('ENGINE'),
           sw('Quality engine (recommended)', s.qualityEngine, (x, v) => x.copyWith(qualityEngine: v),
               sub: 'Best picture and sound, audio and subtitle tracks, sound effects, picture in picture, 4K / 6K where the phone can. It switches to the standard player by itself if it cannot start a video.'),
+          dropdown<String>('Decoder (quality engine)', s.decoder, const [('hw', 'HW - hardware first'), ('sw', 'SW - software first')], (x, v) => x.copyWith(decoder: v)),
+          const ListTile(
+            dense: true,
+            subtitle: Text('HW = smooth and saves battery (normal). SW = try this when a video shows a green / broken picture. '
+                'The HW / SW chip at the top of the player switches it for one video at the same place.'),
+          ),
           section('POP-UP AND TOOLS'),
           sw('Pop-up window when I press Home', s.autoPip, (x, v) => x.copyWith(autoPip: v),
               sub: 'A playing video keeps going in a small window in its own shape (wide, tall, square). Tap it for play / previous / next, full screen or close. Android 8+.'),

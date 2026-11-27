@@ -100,8 +100,40 @@ Rules (owner rule: ads must never block opening a file, never too many):
 - Audio delay, audio boost presets per video, chapters, network streams, cast - planned (see VIDEO_V2_PLAN section 12).
 - Screenshot of the exact screen with subtitles and colour enhancement (needs a frame copy from the surface) - planned.
 
+## 11. v3.1 (session 17, code written)
+
+### 11.1 Check of the sound effects (owner: "is bass / equalizer real or only UI?")
+**Result: it was UI ONLY. Nothing was heard.** Three reasons, all fixed:
+1. Quality engine: the effects were attached only in `onAudioSessionIdChanged`. ExoPlayer makes its audio session in the constructor, so that
+   callback never came -> no Equalizer / BassBoost / Virtualizer / LoudnessEnhancer existed, and the sheet stayed at "Sound effects appear a moment
+   after the video starts". FIX: `FxChain.attach(player.audioSessionId)` right after the player is built + Dart asks `fxInfo` after `create`.
+2. `MODIFY_AUDIO_SETTINGS` was missing in the manifest (many phones refuse effects without it). FIX: added by `tool/patch_android.py`.
+3. Audio-only / background mode plays through just_audio: no effects at all. FIX: `sessionFx` attaches the same chain to just_audio's audio session
+   (`androidAudioSessionIdStream`). If a phone/plugin does not report a session, Video details says "not available in audio-only mode".
+Also: effects now ask for priority 1000 (they win against most other apps); when another app still holds the equalizer the sheet says so
+(`hasControl()`), and Video details shows "Sound effects: working on audio session N". The standard player still has no effects (honest; the sheet says "Use it").
+
+### 11.2 New
+| Feature | Status |
+|---|---|
+| HW / SW decoder chip in the top bar (MX style): HW = hardware first, SW = software first (`MediaCodecSelector`), Standard player; reopens at the same place; `HW*`/`SW*` when the phone had no decoder of the asked kind | code written |
+| Real decoder names in Video details (`AnalyticsListener.onVideo/AudioDecoderInitialized`) | code written |
+| Default decoder in Settings > Video player | code written |
+| Double tap adds up: +10, +20, +30 s (taps within 1.2 s) | code written, tested |
+| Clock + battery % in the player's top bar (MX style) | code written |
+| Fine speed slider 0.25x - 4x in 0.05 steps (plus chips) | code written |
+| Sleep timer "Custom time" 1 - 240 min | code written |
+| WRITE_EXTERNAL_STORAGE (Android 9 and older only) for Download / screenshot copies | code written |
+| Build workflow: no Actions artifacts (quota full), APK only in a GitHub release | done (session 16b) |
+
+### 11.3 Still planned (v3.2)
+In-app floating mini player over other Fyleon screens, network streams (http / HLS), audio delay, chapters, cast, screenshot with subtitles,
+per-video memory of speed / aspect / audio track, equalizer for the standard player (not possible: the plugin hides its audio session).
+
 ## 10. Risks for the first build (send the CI log)
 
 - Kotlin: `RemoteAction`, `PictureInPictureParams.Builder.setAutoEnterEnabled/setSeamlessResizeEnabled` (API 31 guarded), `ContextCompat.registerReceiver(..., RECEIVER_NOT_EXPORTED)` (androidx.core 1.13.1), `MediaStore.Downloads` (API 29 guarded).
 - Mirror / flip on the quality engine: a native SurfaceView inside hybrid composition may ignore the Flutter transform on some phones. If so: switch Sound & picture > an enhancement on (TextureView) or use the standard engine; v3.1 can mirror natively.
+- v3.1 Kotlin: `renderers.setMediaCodecSelector { mime, secure, tunneling -> ... }` (SAM), `MediaCodecInfo.softwareOnly`, `AnalyticsListener` 4-argument decoder callbacks (Media3 1.5.1), `BatteryManager.isCharging` (API 23).
+- v3.1 Dart: `AudioPlayer.androidAudioSessionIdStream` (just_audio).
 - Auto pop-up needs `android:supportsPictureInPicture="true"` (already added by `tool/patch_android.py` in session 15).

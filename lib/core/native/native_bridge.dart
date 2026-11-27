@@ -255,6 +255,19 @@ class NativeBridge {
     }
   }
 
+  /// Battery level 0..100 and charging (null when unknown). Shown in the video player like MX Player.
+  Future<(int, bool)?> battery() async {
+    if (!isAndroid) return null;
+    try {
+      final m = await _channel.invokeMethod<Map<Object?, Object?>>('battery');
+      final l = m?['level'];
+      if (l is! num || l < 0) return null;
+      return (l.toInt(), m?['charging'] == true);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// true when the phone's own battery saver is on.
   Future<bool> isPowerSave() => _bool('isPowerSave');
 
