@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -170,9 +171,9 @@ class _MeshPainter extends CustomPainter {
         final l = i * 12;
         lines.setAll(l, [pos[b], pos[b + 1], pos[b + 2], pos[b + 3], pos[b + 2], pos[b + 3], pos[b + 4], pos[b + 5], pos[b + 4], pos[b + 5], pos[b], pos[b + 1]]);
       }
-      canvas.drawRawPoints(PointMode.lines, lines, p);
+      canvas.drawRawPoints(ui.PointMode.lines, lines, p);
     } else {
-      canvas.drawVertices(Vertices.raw(VertexMode.triangles, pos, colors: cols), BlendMode.dst, Paint());
+      canvas.drawVertices(ui.Vertices.raw(ui.VertexMode.triangles, pos, colors: cols), ui.BlendMode.dst, Paint());
     }
   }
 

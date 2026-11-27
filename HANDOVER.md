@@ -213,6 +213,12 @@ Done:
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
 
+## Session 18b (build #53 fix)
+- Build #53: compile error `model3d_viewer.dart`: `PointMode` / `Vertices` not defined (dart:ui types are not exported by material). FIX: `import 'dart:ui' as ui;`
+  and `ui.PointMode`, `ui.Vertices`, `ui.VertexMode`, `ui.BlendMode`. Analyze + Test steps had run (Test: 128 passed, 2 failed - names not visible).
+- `android.yml`: Test now uses `--reporter expanded` and a new step "Failed tests (summary)" writes failing test names + Expected/Actual to the run's
+  Summary page. NEXT: owner sends a screenshot of that Summary section; fix those 2 tests.
+
 ## Session 18: Formats (owner: "read FORMATS_BLUEPRINT.md, make all formats deeply readable, adjust ads for them") - code written, NOT compiled
 Honest scope: the blueprint lists ~600 extensions; "deep" viewers for all of them in one session is impossible (many need native engines or packs).
 Done: blueprint step **F0** for every format + 18 **R2 viewers inside the core** (pure Dart, no new packages). See FORMATS_BLUEPRINT.md "STATUS".
