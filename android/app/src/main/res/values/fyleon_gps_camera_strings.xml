@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="gps_widget_name">Fyleon GPS Camera</string>
+    <string name="gps_widget_title">GPS Camera</string>
+    <string name="gps_widget_subtitle">Fyleon</string>
+    <string name="gps_widget_description">Opens the Fyleon GPS Camera with one tap.</string>
+    <string name="gps_shortcut_short">GPS Camera</string>
+    <string name="gps_shortcut_long">Fyleon GPS Camera</string>
+</resources>

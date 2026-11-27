@@ -34,6 +34,11 @@ dependencies:
   just_audio_background: ">=0.0.1-beta.13 <1.0.0" # notification + lock screen controls
   qr_flutter: ">=4.1.0 <5.0.0" # Dash: QR code of the sender
   mobile_scanner: ">=6.0.2 <9.0.0" # Dash: scan the QR code
+  # Session 20: GPS Camera
+  camera: ">=0.11.0 <1.0.0" # live preview + photo (CameraX on Android)
+  geolocator: ">=13.0.0 <15.0.0" # GPS position
+  geocoding: ">=3.0.0 <5.0.0" # coordinates -> address (the phone's own geocoder)
+  sensors_plus: ">=6.0.0 <8.0.0" # compass + level
 
 dev_dependencies:
   flutter_test:

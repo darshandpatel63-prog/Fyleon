@@ -32,3 +32,9 @@ Use `FullScreenStack` (shared/widgets/full_screen_stack.dart) or give the Stack 
 
 ## Accessibility
 Tooltips on icon buttons, text scaling respected, contrast from Material color schemes. Review before release.
+
+## Session 20 additions
+- First start: one agreement screen (Terms / Privacy / Disclaimer, tap to read, checkbox, "Agree and continue"). Never shown again.
+- GPS Camera: black full-screen camera; top row = flash, timer, shape, grid, level, settings; location chip top-left of the picture (tap = location options); tap the stamp = open the stamp designer (bottom sheet, live preview stays above);
+  bottom = thumbnail, shutter, switch camera. The banner sits below the controls, never over the picture.
+- Permissions page: one switch per permission with a one-line reason; honest note that Android has the last word.

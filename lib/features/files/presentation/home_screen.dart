@@ -7,8 +7,10 @@ import '../../../core/config/app_config.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/native/native_bridge.dart';
 import '../../../shared/widgets/empty_state.dart';
+import '../../../shared/widgets/animations.dart';
 import '../../../shared/widgets/floating_dock.dart';
 import '../../ads/banner_ad_widget.dart';
+import '../../gpscamera/gps_camera_screen.dart';
 import '../../settings/settings_screen.dart';
 import '../application/browse_controller.dart';
 import '../application/collections_providers.dart';
@@ -40,13 +42,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   bool _searching = false;
   final _searchController = TextEditingController();
   StreamSubscription<void>? _incomingSub;
+  StreamSubscription<void>? _routeSub;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _incomingSub = NativeBridge.instance.onFilesReady.listen((_) => _checkIncoming());
+    _routeSub = NativeBridge.instance.onRouteReady.listen((_) => _checkRoute());
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _checkRoute();
       _checkIncoming();
       ref.read(trashProvider.notifier).purgeOld();
     });
@@ -56,6 +61,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _incomingSub?.cancel();
+    _routeSub?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -63,6 +69,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _checkIncoming();
+  }
+
+  /// The home-screen widget or the app shortcut asked for a screen (only 'gps_camera' exists). Opens the camera directly.
+  Future<void> _checkRoute() async {
+    final route = await NativeBridge.instance.takeRoute();
+    if (route != 'gps_camera' || !mounted || GpsCameraScreen.isOpen) return;
+    await Navigator.of(context).push(fadeSlideRoute(const GpsCameraScreen()));
   }
 
   /// Files sent to Fyleon from "Open with", "Share" or "Send to" in other apps.

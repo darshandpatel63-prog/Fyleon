@@ -22,6 +22,12 @@ import 'viewer_toolbar_screen.dart';
 import '../../core/perf/power_manager.dart';
 import '../samples/sample_generator.dart';
 import 'themes_screen.dart';
+import 'permissions_screen.dart';
+import '../legal/legal_screen.dart';
+import '../legal/legal_state.dart';
+import '../gpscamera/gps_camera_screen.dart';
+import '../gpscamera/gps_settings_screen.dart';
+import '../../core/utils/platform_utils.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -94,6 +100,22 @@ class SettingsScreen extends ConsumerWidget {
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => Navigator.of(context).push(fadeSlideRoute(const AppsScreen())),
           ),
+          if (isAndroid)
+            ListTile(
+              leading: Icon(Icons.camera_alt_rounded, color: scheme.primary),
+              title: const Text('GPS Camera'),
+              subtitle: const Text('Photos with place, time and map stamp'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(context).push(fadeSlideRoute(const GpsCameraScreen())),
+            ),
+          if (isAndroid)
+            ListTile(
+              leading: Icon(Icons.tune_rounded, color: scheme.primary),
+              title: const Text('GPS Camera settings'),
+              subtitle: const Text('Quality, saving, grid, timer, home-screen widget'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => Navigator.of(context).push(fadeSlideRoute(const GpsSettingsScreen())),
+            ),
           _section(context, 'Media'),
           ListTile(
             leading: Icon(Icons.play_circle_outline_rounded, color: scheme.primary),
@@ -108,6 +130,21 @@ class SettingsScreen extends ConsumerWidget {
             subtitle: const Text('Audio and video sound continue when you leave the app or lock the screen'),
             value: ref.watch(backgroundPlayProvider),
             onChanged: (v) => ref.read(backgroundPlayProvider.notifier).set(v),
+          ),
+          _section(context, 'Privacy and permissions'),
+          ListTile(
+            leading: Icon(Icons.verified_user_rounded, color: scheme.primary),
+            title: const Text('Permissions'),
+            subtitle: const Text('See every permission Fyleon uses and switch each on or off'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(fadeSlideRoute(const PermissionsScreen())),
+          ),
+          ListTile(
+            leading: Icon(Icons.gavel_rounded, color: scheme.primary),
+            title: const Text('Legal & support'),
+            subtitle: const Text('Terms, privacy, disclaimer, data safety, FAQ, contact'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(fadeSlideRoute(const LegalScreen())),
           ),
           _section(context, 'Files'),
           ListTile(
@@ -177,9 +214,18 @@ class SettingsScreen extends ConsumerWidget {
               context: context,
               applicationName: AppConstants.appName,
               applicationVersion: AppConstants.version,
-              applicationLegalese: 'Open anything.',
+              applicationLegalese: 'Open anything.  ·  ${AppConstants.poweredBy} ${AppConstants.companyName}',
             ),
           ),
+          Builder(builder: (context) {
+            final at = ref.watch(legalConsentProvider).acceptedAt;
+            return ListTile(
+              leading: const Icon(Icons.fact_check_outlined),
+              title: const Text('Terms accepted'),
+              subtitle: Text(at == null ? 'Terms, Privacy Policy and Disclaimer' : 'Terms, Privacy Policy and Disclaimer  -  ${at.day.toString().padLeft(2, '0')}/${at.month.toString().padLeft(2, '0')}/${at.year}'),
+              onTap: () => Navigator.of(context).push(fadeSlideRoute(const LegalScreen())),
+            );
+          }),
           ListTile(
             leading: const Icon(Icons.description_outlined),
             title: const Text('Open source licenses'),

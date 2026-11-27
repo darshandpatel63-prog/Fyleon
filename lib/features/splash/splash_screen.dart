@@ -8,6 +8,8 @@ import '../../core/remote/remote_settings.dart';
 import '../../shared/widgets/animations.dart';
 import '../ads/ad_service.dart';
 import '../files/presentation/home_screen.dart';
+import '../legal/consent_screen.dart';
+import '../legal/legal_state.dart';
 
 /// Animated splash. Starts ads init + remote settings in the background and
 /// never waits for them (ads must not delay the app).
@@ -40,11 +42,15 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   void initState() {
     super.initState();
     _c.forward();
-    unawaited(ref.read(remoteSettingsProvider.notifier).refresh());
-    unawaited(ref.read(adServiceProvider).init());
+    // First start: nothing that uses the network (ads, remote settings) begins before the user agreed to the terms.
+    final accepted = ref.read(legalConsentProvider).accepted;
+    if (accepted) {
+      unawaited(ref.read(remoteSettingsProvider.notifier).refresh());
+      unawaited(ref.read(adServiceProvider).init());
+    }
     Future.delayed(const Duration(milliseconds: 1700), () {
       if (!mounted) return;
-      Navigator.of(context).pushReplacement(fadeSlideRoute(const HomeScreen()));
+      Navigator.of(context).pushReplacement(fadeSlideRoute(accepted ? const HomeScreen() : const ConsentScreen()));
     });
   }
 
@@ -66,7 +72,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
             stops: [0, 0.55, 1],
           ),
         ),
-        child: Center(
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Center(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -100,6 +109,33 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
               ),
             ],
           ),
+            ),
+            // company credit
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 26),
+                  child: FadeTransition(
+                    opacity: _textFade,
+                    child: const Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(AppConstants.poweredBy, style: TextStyle(color: Colors.white60, fontSize: 12, letterSpacing: 1.2)),
+                        SizedBox(height: 3),
+                        Text(
+                          'DD TECH LABS HUB',
+                          style: TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w800, letterSpacing: 2.4),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

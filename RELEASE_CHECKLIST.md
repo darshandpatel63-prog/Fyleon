@@ -42,6 +42,9 @@ set it to true, run "Android Smoke Test"; if the app starts, keep it (smaller, o
 - FOREGROUND_SERVICE_MEDIA_PLAYBACK: declare "media playback" use (background audio/video sound).
 - Camera (QR scanner) and local network use (Dash) belong in the privacy policy / Data safety text (nothing is uploaded).
 - QUERY_ALL_PACKAGES stays OFF unless the owner wants the full system-app list (file managers may declare it).
+- GPS Camera (session 20): CAMERA + ACCESS_FINE/COARSE_LOCATION (foreground only, no background location). Data safety: location is used on the device (approximate + precise) and sent only as map tile numbers / optional weather coordinates; say so, and check the website privacy / data-safety / permissions pages mention the GPS Camera.
+- Weather: keep `gps.weather` OFF until Open-Meteo's commercial plan (or another provider) is in place. Map tiles: OpenStreetMap standard tiles are for light use; plan a paid provider before many users.
+- First-start agreement links (terms, privacy, disclaimer) must stay online at the addresses in `lib/features/legal/legal_links.dart`.
 - Data safety: no data leaves the device except AdMob (ads) and optional Google Drive backup (later).
 
 ## D. Each release

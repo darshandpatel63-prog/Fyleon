@@ -12,6 +12,17 @@ class StorageInfo {
   final int free;
 }
 
+/// A photo that was written to the gallery (GPS Camera).
+class SavedPhoto {
+  const SavedPhoto({this.uri, this.path});
+
+  /// content:// address of the gallery entry.
+  final String? uri;
+
+  /// Real file path when Android reports one (can be null).
+  final String? path;
+}
+
 
 /// One installed app as reported by MainActivity.kt.
 class InstalledApp {
@@ -210,6 +221,7 @@ class NativeBridge {
 
   Future<dynamic> _onCall(MethodCall call) async {
     if (call.method == 'filesReady') _filesReady.add(null);
+    if (call.method == 'routeReady') _routeReady.add(null);
     if (call.method == 'pipChanged') {
       final a = call.arguments;
       pipActive.value = a is Map && a['on'] == true;
@@ -221,6 +233,55 @@ class NativeBridge {
     }
     return null;
   }
+
+  final _routeReady = StreamController<void>.broadcast();
+
+  /// Fires when the home-screen widget / app shortcut asks for a screen while Fyleon is already running.
+  Stream<void> get onRouteReady => _routeReady.stream;
+
+  /// The screen the launcher asked for ('gps_camera') when Fyleon was started by the widget / shortcut, then forgets it.
+  Future<String?> takeRoute() async {
+    if (!isAndroid) return null;
+    try {
+      return await _channel.invokeMethod<String>('takeRoute');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Opens a web page in the phone's browser.
+  Future<bool> openUrl(String url) => _bool('openUrl', {'url': url});
+
+  /// GPS Camera: copies [path] into the gallery folder Pictures/[album]. [exif] (optional) = lat, lon, alt, method are written
+  /// into the COPY; the date taken is always written. The source file is never changed. Returns null when saving failed.
+  Future<SavedPhoto?> saveImageToGallery({
+    required String path,
+    required String name,
+    required String album,
+    required int takenMs,
+    Map<String, Object?>? exif,
+  }) async {
+    if (!isAndroid) return null;
+    try {
+      final m = await _channel.invokeMethod<Map<Object?, Object?>>('saveImageToGallery', {
+        'path': path,
+        'name': name,
+        'album': album,
+        'takenMs': takenMs,
+        'exif': exif,
+      });
+      if (m == null) return null;
+      return SavedPhoto(uri: m['uri'] as String?, path: m['path'] as String?);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Android 13+: switches one of OUR runtime permissions off (takes effect when Fyleon is closed). false = not possible here.
+  Future<bool> revokePermission(String androidPermission) => _bool('revokePermission', {'permission': androidPermission});
+
+  /// Asks the launcher to add the GPS Camera widget to the home screen (Android 8+, launcher must support it).
+  Future<bool> pinGpsWidget() => _bool('pinGpsWidget');
 
   final _pipControl = StreamController<String>.broadcast();
 

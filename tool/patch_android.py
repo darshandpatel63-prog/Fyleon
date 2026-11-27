@@ -378,6 +378,79 @@ def patch_extras(cfg):
     print(f"extras ok (queryAllPackages: {query_all}, impeller: {impeller})")
 
 
+GPS_TEMPLATES = ROOT / "tool/templates/gps_camera"
+
+GPS_RECEIVER_XML = """
+        <!-- fyleon-gps-widget: home-screen widget that opens the GPS Camera (runs nothing in the background) -->
+        <receiver
+            android:name=".GpsCameraWidget"
+            android:exported="true"
+            android:label="@string/gps_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/gps_camera_widget_info"/>
+        </receiver>
+    """
+
+GPS_SHORTCUT_META = """
+            <!-- fyleon-shortcuts: long-press the app icon -> GPS Camera -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/fyleon_shortcuts"/>
+        """
+
+
+def patch_gps_camera():
+    """Session 20: GPS Camera. Camera + location permissions (both optional hardware), the home-screen widget,
+    the long-press shortcut and the launch action. Safe to run again and again."""
+    text = MANIFEST.read_text("utf-8")
+    for name in ("CAMERA", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION"):
+        text = set_permission(text, name, True)
+    # a phone without GPS or camera must still be able to install Fyleon
+    for feat in ("android.hardware.location", "android.hardware.location.gps"):
+        text = re.sub(r'[ \t]*<uses-feature\b[^>]*android:name="' + re.escape(feat) + r'"[^>]*/>[ \t]*\n?', "", text)
+        line = f'\n    <uses-feature android:name="{feat}" android:required="false"/>'
+        text = re.sub(r"(<manifest\b[^>]*>)", lambda m: m.group(1) + line, text, count=1)
+
+    if "fyleon-gps-widget" not in text:
+        end = text.rfind("</application>")
+        if end != -1:
+            text = text[:end] + GPS_RECEIVER_XML + text[end:]
+        else:
+            print("WARNING: </application> not found, widget receiver skipped")
+    if "fyleon-shortcuts" not in text:
+        m = re.search(r'android:name="\.MainActivity"', text)
+        end = text.find("</activity>", m.end()) if m else -1
+        if end != -1:
+            text = text[:end] + GPS_SHORTCUT_META + text[end:]
+        else:
+            print("WARNING: .MainActivity not found, shortcut skipped")
+    MANIFEST.write_text(text, "utf-8")
+
+    # Kotlin widget next to MainActivity
+    kotlin_root = ROOT / "android/app/src/main/kotlin"
+    mains = list(kotlin_root.rglob("MainActivity.kt")) if kotlin_root.exists() else []
+    src = (GPS_TEMPLATES / "GpsCameraWidget.kt").read_text("utf-8")
+    dests = [m.parent / "GpsCameraWidget.kt" for m in mains] or [kotlin_root / "com/fyleon/app/GpsCameraWidget.kt"]
+    for d in dests:
+        d.parent.mkdir(parents=True, exist_ok=True)
+        d.write_text(src, "utf-8")
+
+    # resources (layouts, drawables, xml, strings)
+    res_dst = ROOT / "android/app/src/main/res"
+    count = 0
+    for f in sorted((GPS_TEMPLATES / "res").rglob("*")):
+        if f.is_file():
+            out = res_dst / f.relative_to(GPS_TEMPLATES / "res")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(f.read_bytes())
+            count += 1
+    print(f"gps camera ok (permissions, widget, shortcut, {count} resource files)")
+
+
 MEDIA3_VERSION = "1.5.1"
 
 
@@ -425,4 +498,5 @@ if __name__ == "__main__":
     patch_intents_and_activity()
     patch_installer()
     patch_extras(_cfg)
+    patch_gps_camera()
     patch_media3()

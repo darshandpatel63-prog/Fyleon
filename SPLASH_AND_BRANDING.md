@@ -11,3 +11,5 @@
 - To change the icon: edit `tool/make_icons.py`, run it, commit PNGs, delete the generated `mipmap-*` folders (or run
   `dart run flutter_launcher_icons` locally), and re-run `dart run flutter_native_splash:create`.
 - Before release: check name availability (Play, App Store, trademark) and prepare store graphics (feature graphic 1024x500, screenshots).
+- Session 20: the splash shows "Powered by" + **DD TECH LABS HUB** at the bottom (`AppConstants.poweredBy`, `AppConstants.companyName`), fading in with the name. First start: Splash > agreement screen (Terms / Privacy / Disclaimer, once) > Home.
+  The GPS Camera has its own small mark: `assets/icon/fyleon_mark.png` (logo in the stamp header) and `assets/icon/gps_camera.png` (camera with the Fyleon logo as lens: Files tile + widget). Both are made by `python3 tool/make_gps_assets.py` from `assets/icon/icon.png`.

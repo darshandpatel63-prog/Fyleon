@@ -1,6 +1,6 @@
 # HANDOVER (read this first in every new chat)
 
-Last updated: 2026-11-27, end of session 19 (Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
+Last updated: 2026-11-27, end of session 20 (GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
 
 ## Rules for the next session
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
@@ -212,6 +212,63 @@ Done:
 - Tests: `test/session8_test.dart` (toolbar layout, crop math, rotate/crop with the image package, apps filter, Dash helpers, loopback
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
+
+## Session 20: GPS Camera, DD Tech Labs Hub credit, legal links, first-start agreement, Permissions page - code written, NOT compiled
+Owner asked (Gujlish): (1) add the "Fyleon GPS Camera" feature from `fyleon-gps-camera-feature.md`, tile in the empty 8th slot right of "Apps" in Files > Categories;
+(2) splash credit "Powered by DD Tech Labs Hub"; (3) put every page of https://dd-tech-labs-hub.vercel.app/products/Fyleon/ in the app; (4) ask the user ONCE (first start only)
+to agree to Terms / Privacy / Disclaimer; (5) Settings > Permissions page with an on/off switch per permission.
+**Nothing of this was compiled or run** (no Flutter SDK in chat). The pure maths was checked with Python ports; `test/session20_test.dart` holds the expected values.
+Run **Android Build** first and paste the failing part of the log.
+
+### What is new (files)
+- `lib/features/gpscamera/`: `gps_format.dart` (coordinates, Plus Code, JPEG header, crop/orientation, compass/level maths), `gps_models.dart` (StampSettings, presets, templates, camera prefs, location facts,
+  `buildStampContent`), `gps_policy.dart` (logo hour + shared interstitial rule), `gps_prefs.dart` (saved settings), `gps_ads.dart` (tracker), `gps_constants.dart`, `gps_services.dart`
+  (GPS stream, address, optional weather, map tiles), `gps_sensors.dart`, `stamp_renderer.dart` (ONE painter for preview + photo), `stamp_composer.dart` (decode once, crop, stamp, encode once),
+  `gps_camera_screen.dart`, `stamp_editor_sheet.dart`, `gps_review_screen.dart`, `gps_settings_screen.dart`, `gps_banner.dart`.
+- `lib/features/legal/`: `legal_links.dart` (all 15 website links), `legal_state.dart` (agreement saved on the phone, `legalVersion`), `consent_screen.dart`, `legal_screen.dart` (Settings > Legal & support), `legal_actions.dart`.
+- `lib/features/settings/permissions_screen.dart`; Settings gets "GPS Camera", "GPS Camera settings", "Permissions", "Legal & support", "Terms accepted".
+- Splash: "Powered by DD TECH LABS HUB" at the bottom; first start goes Splash > Agreement > Home (ads + remote settings start only AFTER agreeing).
+- Files home: GPS Camera tile (Android only for now) right of Apps, picture = camera with the Fyleon logo as lens (`assets/icon/gps_camera.png`, made by `tool/make_gps_assets.py`).
+- Native (`tool/templates/MainActivity.kt` = committed copy): `takeRoute`/`routeReady` (widget + shortcut open the camera), `openUrl`, `saveImageToGallery` (MediaStore, album Pictures/Fyleon GPS Camera, EXIF date + GPS written into a COPY),
+  `revokePermission` (Android 13+), `pinGpsWidget`. New `tool/templates/gps_camera/` (GpsCameraWidget.kt + layouts/drawables/xml/strings) copied by `patch_gps_camera()` in `tool/patch_android.py`
+  (adds CAMERA, ACCESS_FINE/COARSE_LOCATION, optional hardware features, widget receiver, long-press shortcut).
+- pubspec: `camera`, `geolocator`, `geocoding`, `sensors_plus`. RemoteSettings: `ads.gpsBanner`, `ads.gpsInterstitial`, `ads.gpsInterstitialEvery`, `ads.gpsInterstitialCooldown`, `gps.map`, `gps.weather`, `gps.tileUrl`. `AdService.tryShowInterstitial`.
+
+### How the GPS Camera works (decisions)
+- Camera plugin preview, tap focus + ring, pinch zoom + slider, exposure slider, AE/AF lock (button or long press), flash off/auto/on/torch (back camera), timer 3/5/10, grid, level, 4:3 / 16:9 / Full, last-photo thumbnail.
+- Photo: JPEG from the camera is decoded ONCE, turned upright, centre-cropped to the chosen shape, the stamp is drawn, encoded ONCE (Maximum 95 / High 92 up to 4000 px / Balanced 88 up to 2560 px).
+  If there is no stamp, no crop and no resize the camera file is used unchanged (no second compression). If the stamp cannot be drawn (memory) the user can keep the photo without the stamp.
+- Review screen: Save / Retake / Share. Save writes to the gallery album and (option) the clean original exactly as the camera made it. Share sends the stamped picture WITHOUT hidden GPS data.
+- Location: last known position at once (labelled "Last known location (N min old)"), live fix replaces it, manual location (labelled), "Getting location...", permission/service states. Nothing is invented: missing fields are left out.
+- EXIF GPS is a separate switch from the visible stamp.
+- Stamp: every field switchable + reorderable, own texts, map left/right + size, flag, width, spacing, text sizes, colours, see-through, radius, border, shadow, date/coordinate formats, presets (Classic / Compact / Map & details),
+  saved templates, Reset. Drag with one finger, resize with two fingers while the editor is open. Default = bottom centre.
+- Logo: small Fyleon logo + title by default; one confirmed rewarded ad removes it for 1 hour (expiry saved; capped at 1 h if the clock is moved back).
+- Ads (GPS Camera only): persistent banner OUTSIDE the picture (never in a photo); ONE shared interstitial rule: due after 3 openings OR 3 saved photos, shown only after the review closes / the last photo is closed, 10 min cooldown, never on launch,
+  while framing, saving or editing. Widget launches count as openings. Rewarded is separate and voluntary.
+- Widget: camera icon with the Fyleon logo as lens, small + wide layout, one tap opens the camera, `updatePeriodMillis=0` (nothing runs in the background). Same action from the long-press shortcut. Settings can ask the launcher to pin it.
+- Camera, GPS and sensors stop when the app goes to the background.
+
+### Honest limits (tell the owner)
+- Not compiled: expect a few compile errors. The camera, GPS, widget, saving and permission switches MUST be tested on a real phone.
+- HDR / night mode are NOT offered (the `camera` plugin cannot switch them reliably). The shutter sound is the phone's own and cannot be muted by an app. Compass = MAGNETIC north.
+- JPEG encoding uses the Dart `image` package in an isolate: slower than a native encoder (a 12 MP photo may take a few seconds). Possible later upgrade: native Bitmap.compress.
+- Altitude 0.0 from the phone is treated as "unknown" (the phone reports 0.0 when it has none).
+- Map = OpenStreetMap standard tiles (attribution drawn on the map, real User-Agent, 7 day cache): fine for light use; for many users switch to a paid tile provider with `gps.tileUrl`.
+- Weather = Open-Meteo, whose FREE plan is NON-commercial. It is OFF by default (`gps.weather`). Before switching it on in a monetised app take a commercial plan or another provider.
+- iOS / desktop: the GPS Camera tile is hidden (saving to the gallery is Android-only for now).
+- Preview vs photo crop is exact only when the preview and photo have the same sensor shape (normal on most phones).
+- Permissions page: Android never lets an app grant itself a permission. ON = Android question or Android page; OFF = Android 13+ switches it off when Fyleon is closed, older Android opens the app settings page.
+- The first-start agreement appears ONCE per phone (also once for people who already had the app). To ask again after a real change of the documents raise `legalVersion` in `legal_state.dart`.
+
+### Next steps (session 20 view)
+1. Android Build (debug) with this ZIP; paste the failing part of the log (compile errors are likely).
+2. Phone test list: agreement appears once and never again; splash credit; GPS Camera tile in the 8th slot; camera permission then location permission; preview + tap focus + pinch; stamp editor (drag / resize / fields / colours / reset);
+   photo saved in Pictures/Fyleon GPS Camera with the stamp; EXIF GPS shown in a gallery app (and gone when the switch is off); logo reward hour; widget (add, tap opens camera, also when Fyleon is closed); long-press shortcut;
+   Permissions page switches; Legal & support links open the website; offline photo (no address / no map); airplane mode + indoors (last known / manual).
+3. Owner: check the website pages match what the app does (camera + location are now used; privacy / data-safety / permissions pages should mention GPS Camera: camera, location, map tiles, optional weather).
+4. Play Console: declare CAMERA + location (foreground only) in Data safety; Advertising ID already declared.
+5. Later: native JPEG encoder, HDR via CameraX extensions (own channel), true-north compass, GPS Camera on iOS.
 
 ## Session 19: Format Packs (owner: "make the download page") - code written, NOT compiled
 Build #55 (session 18b) PASSED: release APK + AAB built. Only test failing: `session18_test.dart: documents rtf`. Cause: the TEST file, not the

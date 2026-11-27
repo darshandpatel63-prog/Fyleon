@@ -77,3 +77,10 @@ READ_EXTERNAL_STORAGE (<= Android 12). Play restricts all-files access; a declar
   A pack that fails any check is deleted and never used. Packs live in app-private storage and never touch the user's files.
 - Remote config cannot add a pack, change a download address or enable code; the list can only switch a pack OFF (`"disabled": true`).
 
+## GPS Camera, permissions and agreement (session 20)
+- Camera and location are asked only when the GPS Camera opens (camera first, then location, one question at a time). Location is used only while the camera screen is open; camera, GPS and sensors stop when the app leaves the screen. The widget runs nothing in the background.
+- Photos and location stay on the phone. Network use of the GPS Camera: map tiles (the coordinates of the photo spot, as tile numbers), and optional weather (coordinates, off by default). The address comes from the phone's own geocoder.
+- Saved photos get a copy written by Android MediaStore (Pictures/Fyleon GPS Camera). Hidden EXIF GPS is written only when the switch is on and only into the gallery copy. Sharing from Fyleon sends the stamped picture without hidden location data.
+- Remote tile address (`gps.tileUrl`) must be https, otherwise it is ignored.
+- Legal pages open in the phone's browser (`openUrl` accepts only http/https). The agreement (version + time) is stored in SharedPreferences on the phone; nothing is sent.
+- Permissions page: Fyleon never grants itself a permission. Switching on shows the Android question or the Android page; switching off uses Android 13+ `revokeSelfPermissionOnKill` or the Android settings page.

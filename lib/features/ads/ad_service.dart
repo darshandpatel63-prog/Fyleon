@@ -143,6 +143,21 @@ class AdService {
     _showInterstitial();
   }
 
+  /// GPS Camera: shows the loaded interstitial now if no full-screen ad was shown in the last [minGapSeconds].
+  /// Returns true only when an ad was really shown. The caller decides WHEN (a safe moment); nothing is shown here
+  /// while the SDK is not ready, so the camera is never blocked.
+  bool tryShowInterstitial({required int minGapSeconds}) {
+    if (!_initialized || !_remote.interstitialEnabled) return false;
+    final last = _lastInterstitial;
+    if (last != null && DateTime.now().difference(last).inSeconds < minGapSeconds) return false;
+    if (_interstitial == null) {
+      _loadInterstitial();
+      return false;
+    }
+    _showInterstitial();
+    return true;
+  }
+
   void _showInterstitial() {
     final ad = _interstitial;
     if (ad == null) {

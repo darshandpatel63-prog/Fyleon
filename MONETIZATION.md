@@ -19,6 +19,14 @@ certificates, notebooks, ODF/RTF/FB2 text, GPS) show ONE small banner under the 
 Closing any of these viewers counts for the normal file-close interstitial (every 4th close, min 180 s gap) exactly like the old viewers.
 Rewarded interstitial and app open: the ids are already in `config/fyleon_config.json` (and the test ids in `AppConfig`), but the app does not show these two formats yet (later, carefully capped).
 
+## GPS Camera ads (session 20)
+- Ads appear ONLY in the GPS Camera (camera + review screens). One persistent **banner** strip at the very bottom, outside the camera picture (it can never be in a photo). Remote switch `ads.gpsBanner`.
+- ONE shared **interstitial** rule (`GpsAdPolicy`): due after 3 openings OR 3 saved photos (`ads.gpsInterstitialEvery`), shown only at a safe moment (after the review / last-photo screen is closed), at least 10 minutes apart
+  (`ads.gpsInterstitialCooldown`, minimum 120 s), never on launch, never while framing, taking, saving or editing. Switch: `ads.gpsInterstitial`. Opening from the home-screen widget counts as an opening.
+- **Rewarded** (separate, voluntary): "Remove Fyleon logo" in the stamp editor = 1 hour, only when the SDK confirms the reward; the expiry is saved and capped at 1 hour.
+- Nothing network-related (ads, remote settings) starts before the user agreed to the terms on the first start.
+- Weather (`gps.weather`) uses Open-Meteo: its free plan is for NON-commercial use. Keep it OFF in the monetised app until you have a commercial plan or another provider. Map tiles: OpenStreetMap standard tiles, light use only; heavy use needs a paid tile provider (`gps.tileUrl`).
+
 ## Which ads does a build show? (decided by the BUILD, not by editing files)
 Run: GitHub > Actions > "Android Build" > Run workflow > choose **release** or **debug**.
 | Choice | Ads | Files | Signed with |

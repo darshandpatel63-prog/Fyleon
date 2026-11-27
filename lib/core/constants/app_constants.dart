@@ -6,6 +6,8 @@ class AppConstants {
   // Keep in sync with pubspec.yaml "version".
   static const version = '0.8.0';
   static const packageId = 'com.fyleon.app';
+  static const companyName = 'DD Tech Labs Hub';
+  static const poweredBy = 'Powered by';
 
   // Phase 1 limits (protect memory on phones).
   static const maxTextBytes = 2 * 1024 * 1024;

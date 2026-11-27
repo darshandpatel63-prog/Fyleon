@@ -53,6 +53,9 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
 
+// Session 20: the home-screen widget / app shortcut start Fyleon with this action = open the GPS Camera directly.
+const val FYLEON_ACTION_GPS_CAMERA = "com.fyleon.app.OPEN_GPS_CAMERA"
+
 // Copied over the generated MainActivity by tool/patch_android.py.
 // - receives files from "Open with", "Share" and "Send to" (VIEW / SEND / SEND_MULTIPLE)
 // - free storage, share / open-with, APK install
@@ -74,6 +77,8 @@ class MainActivity : AudioServiceActivity() {
     @Volatile private var frameThread: Thread? = null
     private var clearCacheResult: MethodChannel.Result? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+    // screen the launcher asked for ('gps_camera'); Dart takes it with takeRoute
+    private var pendingRoute: String? = null
 
     private val reqClearCache = 4711
 
@@ -114,6 +119,72 @@ class MainActivity : AudioServiceActivity() {
                 "shareFiles" -> shareFiles(call.argument<List<String>>("paths") ?: emptyList(), result)
                 "openWith" -> openWith(call.argument<String>("path"), result)
                 "deviceName" -> result.success(deviceName())
+                // ---- Session 20: GPS Camera, widget, permissions, links ----
+                "takeRoute" -> {
+                    val r = pendingRoute
+                    pendingRoute = null
+                    result.success(r)
+                }
+                "openUrl" -> {
+                    try {
+                        val url = call.argument<String>("url") ?: ""
+                        if (url.startsWith("https://") || url.startsWith("http://")) {
+                            val i = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            startActivity(i)
+                            result.success(true)
+                        } else {
+                            result.success(false)
+                        }
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
+                "saveImageToGallery" -> {
+                    val path = call.argument<String>("path")
+                    val name = call.argument<String>("name") ?: "Fyleon_GPS.jpg"
+                    val album = call.argument<String>("album") ?: "Fyleon GPS Camera"
+                    val takenMs = call.argument<Number>("takenMs")?.toLong() ?: System.currentTimeMillis()
+                    val exif = call.argument<Map<String, Any?>>("exif")
+                    pool.execute {
+                        val out = try {
+                            if (path == null) null else saveImageToGallery(File(path), name, album, takenMs, exif)
+                        } catch (e: Throwable) {
+                            null
+                        }
+                        runOnUiThread { result.success(out) }
+                    }
+                }
+                "revokePermission" -> {
+                    // Android 13+: the permission is switched off when the app process ends
+                    try {
+                        val perm = call.argument<String>("permission")
+                        if (perm != null && Build.VERSION.SDK_INT >= 33) {
+                            revokeSelfPermissionOnKill(perm)
+                            result.success(true)
+                        } else {
+                            result.success(false)
+                        }
+                    } catch (e: Throwable) {
+                        result.success(false)
+                    }
+                }
+                "pinGpsWidget" -> {
+                    try {
+                        if (Build.VERSION.SDK_INT >= 26) {
+                            val mgr = getSystemService(android.appwidget.AppWidgetManager::class.java)
+                            if (mgr != null && mgr.isRequestPinAppWidgetSupported) {
+                                result.success(mgr.requestPinAppWidget(android.content.ComponentName(this, GpsCameraWidget::class.java), null, null))
+                            } else {
+                                result.success(false)
+                            }
+                        } else {
+                            result.success(false)
+                        }
+                    } catch (e: Throwable) {
+                        result.success(false)
+                    }
+                }
                 // ---- apps ----
                 "listApps" -> listApps(call.argument<Boolean>("includeSystem") ?: true, result)
                 "appIcon" -> appIcon(call.argument<String>("pkg"), call.argument<Int>("size") ?: 96, result)
@@ -1086,11 +1157,104 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    // ------------------------------------------------------------------ GPS Camera: save to the gallery
+
+    /** Writes the date taken (always) and the GPS position (only when [exif] has lat + lon) into the EXIF part of [f]. */
+    private fun applyExif(f: File, exif: Map<String, Any?>?, takenMs: Long) {
+        try {
+            val e = android.media.ExifInterface(f.absolutePath)
+            val fmt = java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss", java.util.Locale.US)
+            val dt = fmt.format(java.util.Date(takenMs))
+            e.setAttribute(android.media.ExifInterface.TAG_DATETIME_ORIGINAL, dt)
+            e.setAttribute(android.media.ExifInterface.TAG_DATETIME, dt)
+            e.setAttribute(android.media.ExifInterface.TAG_SOFTWARE, "Fyleon GPS Camera")
+            val lat = (exif?.get("lat") as? Number)?.toDouble()
+            val lon = (exif?.get("lon") as? Number)?.toDouble()
+            if (lat != null && lon != null) {
+                e.setLatLong(lat, lon)
+                val alt = (exif?.get("alt") as? Number)?.toDouble()
+                if (alt != null) e.setAltitude(alt)
+                val method = exif?.get("method") as? String
+                if (method != null) e.setAttribute(android.media.ExifInterface.TAG_GPS_PROCESSING_METHOD, method)
+            }
+            e.saveAttributes()
+        } catch (t: Throwable) {
+        }
+    }
+
+    /**
+     * Copies [src] into the gallery folder Pictures/[album] (MediaStore on Android 10+, no permission needed).
+     * The EXIF data is written into a temporary COPY, so [src] is never changed. Returns uri + path, or null on failure.
+     */
+    private fun saveImageToGallery(src: File, name: String, album: String, takenMs: Long, exif: Map<String, Any?>?): Map<String, Any?>? {
+        if (!src.exists() || !src.isFile) return null
+        val tmp = File(cacheDir, "gps_save_" + System.nanoTime() + ".jpg")
+        try {
+            src.copyTo(tmp, overwrite = true)
+            applyExif(tmp, exif, takenMs)
+            val safeAlbum = album.trim('/').ifEmpty { "Fyleon GPS Camera" }
+            if (Build.VERSION.SDK_INT >= 29) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/" + safeAlbum)
+                    put(MediaStore.Images.Media.DATE_TAKEN, takenMs)
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+                try {
+                    val out = contentResolver.openOutputStream(uri) ?: throw IllegalStateException("no stream")
+                    out.use { o -> tmp.inputStream().use { it.copyTo(o) } }
+                    val done = ContentValues()
+                    done.put(MediaStore.Images.Media.IS_PENDING, 0)
+                    contentResolver.update(uri, done, null, null)
+                } catch (e: Exception) {
+                    try {
+                        contentResolver.delete(uri, null, null)
+                    } catch (x: Exception) {
+                    }
+                    return null
+                }
+                var real: String? = null
+                try {
+                    @Suppress("DEPRECATION")
+                    contentResolver.query(uri, arrayOf(MediaStore.MediaColumns.DATA), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) real = c.getString(0)
+                    }
+                } catch (e: Exception) {
+                }
+                return mapOf("uri" to uri.toString(), "path" to real)
+            }
+            // Android 9 and older: write the file ourselves (WRITE_EXTERNAL_STORAGE up to API 28 is in the manifest)
+            @Suppress("DEPRECATION")
+            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), safeAlbum)
+            dir.mkdirs()
+            var target = File(dir, name)
+            var n = 1
+            while (target.exists() && n < 10000) {
+                target = File(dir, name.substringBeforeLast('.') + " (" + n + ")." + name.substringAfterLast('.', "jpg"))
+                n++
+            }
+            tmp.copyTo(target, overwrite = true)
+            MediaScannerConnection.scanFile(this, arrayOf(target.absolutePath), arrayOf("image/jpeg"), null)
+            return mapOf("uri" to null, "path" to target.absolutePath)
+        } finally {
+            tmp.delete()
+        }
+    }
+
     // ------------------------------------------------------------------ incoming files
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
         val action = intent.action
+        if (action == FYLEON_ACTION_GPS_CAMERA) {
+            // home-screen widget / app shortcut: open the GPS Camera (handled once)
+            intent.action = null
+            pendingRoute = "gps_camera"
+            channel?.invokeMethod("routeReady", null)
+            return
+        }
         if (action != Intent.ACTION_VIEW && action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) return
 
         val uris = ArrayList<Uri>()

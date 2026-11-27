@@ -18,7 +18,11 @@
         viewer/                      one file per viewer + viewer_screen.dart (router)
                                      epub_* (parser, layout, paginator, flip_book, viewer), pptx_* (parser, viewer),
                                      office_* (docx/xlsx basic), archive, text, image, pdf
-        settings/                    settings, themes, viewer toolbar settings
+        settings/                    settings, themes, viewer toolbar settings, permissions_screen (every permission + switch)
+        gpscamera/                   GPS Camera: pure rules (gps_format, gps_models, gps_policy: unit tested), gps_prefs + gps_ads (saved state), gps_services (location, address, weather, map tiles),
+                                     gps_sensors (compass/level), stamp_renderer (one painter for preview AND photo), stamp_composer (decode once, crop, stamp, encode once in an isolate),
+                                     gps_camera_screen, stamp_editor_sheet, gps_review_screen, gps_settings_screen, gps_banner
+        legal/                       legal_links (all website pages), legal_state (agreement saved once), consent_screen (first start), legal_screen (Settings), legal_actions (open in browser)
         apps/                        installed apps (apps_model = pure filter/sort, providers, screen, guided queue screen)
         video/                       video player v1: video_player_screen (UI + gestures + queue), video_library_screen, video_settings_screen,
                                      video_models + subtitle_parser (pure, tested), video_prefs (settings + history), video_thumbs (thumbnail/info caches)

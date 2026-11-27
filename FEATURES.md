@@ -126,3 +126,17 @@ macOS Finder, Linux file managers. Own UI and names; nothing copied.)
 ## Honest limits
 - iOS cannot run APK/EXE. Building apps on-device (APK/AAB/EXE) is not realistic on phones; code projects can be written, previewed and exported, and built with GitHub Actions.
 - Full Office parity is a multi-year effort; we ship in steps.
+
+## Added in session 20 (code written, awaiting first build + device test)
+- [x] GPS Camera (Files > Categories, right of Apps; widget; long-press shortcut): live preview, tap focus, pinch zoom, exposure, AE/AF lock, flash/torch, timer, grid, level, 4:3 / 16:9 / Full
+- [x] Photo stamp: place, region, address, latitude/longitude (decimal or DMS), Plus Code, date, time, time zone, accuracy, altitude, compass, optional weather, note, captured by, flag, map with pin + attribution
+- [x] Stamp designer: show/hide + reorder every field, colours, see-through, radius, border, shadow, sizes, spacing, map side/size, drag + resize on the live preview, presets, saved templates, reset
+- [x] Quality Maximum / High / Balanced, one decode + one encode, clean original (optional), hidden EXIF GPS (separate switch), gallery album "Fyleon GPS Camera"
+- [x] Honest location states: getting location, last known (age), manual location, no location, simulated, low accuracy
+- [x] Fyleon logo on the stamp; one rewarded ad removes it for 1 hour
+- [x] Splash credit "Powered by DD Tech Labs Hub"
+- [x] Settings > Legal & support: all pages of the Fyleon website (terms, privacy, disclaimer, permissions, data safety, advertising, children's privacy, DMCA, security, refunds, cookies, FAQ, contact, product page, company page)
+- [x] First start only: agree to Terms / Privacy / Disclaimer
+- [x] Settings > Permissions: every permission, why, and an on/off switch
+- [ ] GPS Camera: HDR / night mode, true-north compass, iOS + desktop
+

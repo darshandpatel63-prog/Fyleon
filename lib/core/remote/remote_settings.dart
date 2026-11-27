@@ -25,6 +25,13 @@ class RemoteSettings {
     this.videoInterstitialMinWatchSeconds = 30,
     this.videoInterstitialMinGapSeconds = 180,
     this.viewerBannerEnabled = true,
+    this.gpsBannerEnabled = true,
+    this.gpsInterstitialEnabled = true,
+    this.gpsInterstitialEvery = 3,
+    this.gpsInterstitialCooldownSeconds = 600,
+    this.gpsMapEnabled = true,
+    this.gpsWeatherEnabled = false,
+    this.gpsTileUrl = '',
   });
 
   final bool bannerEnabled;
@@ -57,9 +64,27 @@ class RemoteSettings {
   /// Never on full-screen readers (comics, pictures, 3D, PDF, EPUB, video).
   final bool viewerBannerEnabled;
 
+  /// Session 20 (GPS Camera): the banner at the bottom of the camera screens.
+  final bool gpsBannerEnabled;
+
+  /// GPS Camera full-screen ad: one after this many openings OR saved photos (whichever comes first), at a safe moment only.
+  final bool gpsInterstitialEnabled;
+  final int gpsInterstitialEvery;
+
+  /// Minimum time between two GPS Camera full-screen ads.
+  final int gpsInterstitialCooldownSeconds;
+
+  /// Map picture in the stamp (OpenStreetMap tiles) and weather (off by default: see GpsConfig.weatherUrl).
+  final bool gpsMapEnabled;
+  final bool gpsWeatherEnabled;
+
+  /// Empty = the default tile server of GpsConfig.
+  final String gpsTileUrl;
+
   factory RemoteSettings.fromJson(Map<String, dynamic> j) {
     final ads = (j['ads'] as Map?)?.cast<String, dynamic>() ?? {};
     final themes = (j['themes'] as Map?)?.cast<String, dynamic>() ?? {};
+    final gps = (j['gps'] as Map?)?.cast<String, dynamic>() ?? {};
     bool b(Object? v, bool d) => v is bool ? v : d;
     int i(Object? v, int d, int min) =>
         v is num ? v.toInt().clamp(min, 100000) : d;
@@ -80,6 +105,13 @@ class RemoteSettings {
       videoInterstitialMinWatchSeconds: i(ads['videoInterstitialMinWatch'], 30, 0),
       videoInterstitialMinGapSeconds: i(ads['videoInterstitialMinGap'], 180, 60),
       viewerBannerEnabled: b(ads['viewerBanner'], true),
+      gpsBannerEnabled: b(ads['gpsBanner'], true),
+      gpsInterstitialEnabled: b(ads['gpsInterstitial'], true),
+      gpsInterstitialEvery: i(ads['gpsInterstitialEvery'], 3, 2),
+      gpsInterstitialCooldownSeconds: i(ads['gpsInterstitialCooldown'], 600, 120),
+      gpsMapEnabled: b(gps['map'], true),
+      gpsWeatherEnabled: b(gps['weather'], false),
+      gpsTileUrl: gps['tileUrl'] is String && (gps['tileUrl'] as String).startsWith('https://') ? gps['tileUrl'] as String : '',
     );
   }
 
@@ -99,7 +131,12 @@ class RemoteSettings {
           'videoInterstitialMinWatch': videoInterstitialMinWatchSeconds,
           'videoInterstitialMinGap': videoInterstitialMinGapSeconds,
           'viewerBanner': viewerBannerEnabled,
+          'gpsBanner': gpsBannerEnabled,
+          'gpsInterstitial': gpsInterstitialEnabled,
+          'gpsInterstitialEvery': gpsInterstitialEvery,
+          'gpsInterstitialCooldown': gpsInterstitialCooldownSeconds,
         },
+        'gps': {'map': gpsMapEnabled, 'weather': gpsWeatherEnabled, 'tileUrl': gpsTileUrl},
         'themes': {'premiumUnlockHours': premiumThemeUnlockHours},
       };
 }

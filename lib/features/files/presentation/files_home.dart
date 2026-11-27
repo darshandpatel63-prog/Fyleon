@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../../../core/native/native_bridge.dart';
 import '../../../core/utils/format.dart';
+import '../../../core/utils/platform_utils.dart';
 import '../../../shared/widgets/animations.dart';
 import '../../ads/native_ad_tile.dart';
 import '../application/browse_controller.dart';
@@ -17,6 +18,7 @@ import '../domain/file_kind.dart';
 import '../../apps/apps_screen.dart';
 import '../../video/video_library_screen.dart';
 import '../../dash/dash_screens.dart';
+import '../../gpscamera/gps_camera_screen.dart';
 import 'category_screen.dart';
 import 'collection_screen.dart';
 import 'recent_all_screen.dart';
@@ -117,6 +119,18 @@ class FilesHome extends ConsumerWidget {
               heroTag: 'cat-apps',
               onTap: () => Navigator.of(context).push(fadeSlideRoute(const AppsScreen())),
             ),
+            // Session 20: the GPS Camera sits in the last (8th) slot, right of "Apps"
+            if (isAndroid)
+              _BigCard(
+                index: tileIndex++,
+                icon: Icons.camera_alt_rounded,
+                imageAsset: 'assets/icon/gps_camera.png',
+                color: const Color(0xFF4F46E5),
+                title: 'GPS Camera',
+                subtitle: 'Photos with place stamp',
+                heroTag: 'cat-gps-camera',
+                onTap: () => Navigator.of(context).push(fadeSlideRoute(const GpsCameraScreen())),
+              ),
           ]),
           const NativeAdTile(),
           _title(context, 'Collections'),
@@ -373,10 +387,14 @@ class _BigCard extends StatelessWidget {
     required this.subtitle,
     required this.onTap,
     this.heroTag,
+    this.imageAsset,
   });
 
   final int index;
   final IconData icon;
+
+  /// Optional picture used instead of the icon glyph (the GPS Camera tile shows the camera with the Fyleon logo as lens).
+  final String? imageAsset;
   final Color color;
   final String title;
   final String subtitle;
@@ -386,7 +404,9 @@ class _BigCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    Widget iconW = Icon(icon, color: color, size: 24);
+    Widget iconW = imageAsset == null
+        ? Icon(icon, color: color, size: 24)
+        : Padding(padding: const EdgeInsets.all(5), child: Image.asset(imageAsset!, fit: BoxFit.contain, filterQuality: FilterQuality.medium, errorBuilder: (_, __, ___) => Icon(icon, color: color, size: 24)));
     if (heroTag != null) iconW = Hero(tag: heroTag!, child: iconW);
     return FadeSlideIn(
       index: index,
