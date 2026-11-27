@@ -7,6 +7,8 @@ import '../files/domain/file_kind.dart';
 import '../../core/utils/platform_utils.dart';
 import '../preview/preview_prefs.dart';
 import '../preview/preview_screen.dart';
+import '../formats/format_router.dart';
+import '../formats/inspector_screen.dart';
 import 'apk_screen.dart';
 import 'archive_viewer.dart';
 import 'epub_viewer.dart';
@@ -31,6 +33,10 @@ class ViewerScreen extends ConsumerWidget {
     if ((isAndroid || isIOS) && opensAsPreview(item.ext, ref.watch(previewFirstProvider))) {
       return PreviewScreen(path: item.path, codeItem: item);
     }
+    // Session 18: the format catalog (FORMATS_BLUEPRINT) picks the deep viewers (CSV, JSON/XML tree, fonts, mail,
+    // contacts, calendar, GPS, 3D, notebooks, ODF, RTF, FB2, certificates, comics, pro images) and the Inspector.
+    final byFormat = routeByFormat(item);
+    if (byFormat != null) return byFormat;
     switch (item.kind) {
       case FileKind.pdf:
         return PdfViewerScreen(item: item);
@@ -96,7 +102,8 @@ class _SniffingViewerState extends State<_SniffingViewer> {
         if (idx >= 0 && idx < FileKind.values.length && FileKind.values[idx] != FileKind.other) {
           return ViewerScreen(item: widget.item.withKind(FileKind.values[idx]));
         }
-        return UnsupportedViewerScreen(item: widget.item);
+        // never an empty "cannot open" screen: the Inspector shows type, facts, hex, hashes and "Open as"
+        return InspectorScreen(item: widget.item);
       },
     );
   }

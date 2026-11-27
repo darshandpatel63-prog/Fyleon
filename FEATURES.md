@@ -86,6 +86,16 @@ Legend: [x] done in code (untested on device) | [ ] planned
 - Double tap adds up (+10/+20/+30 s), clock + battery in the player, fine speed slider (0.05 steps), custom sleep timer
 - Build workflow: APK only in a GitHub release (no Actions artifacts)
 
+## Session 18: Formats (code written, awaiting compile + device test) - FORMATS_BLUEPRINT.md "STATUS"
+- Inspector for EVERY file: real type by content, what Fyleon can do (R1/R2/R3), header facts (EXE/DLL, ELF/.so, Java class, SQLite, WASM,
+  Safetensors, GGUF, torrent), MD5/SHA-1/SHA-256, hex, text strings, Open as (Text / Picture / Archive / Audio-video / detected type), Open with another app
+- New readers: CSV/TSV (sort, search), JSON/XML tree (search, open/close all, Text/edit), ODT/ODS/ODP, RTF, FB2 (cover, chapters), Jupyter,
+  contacts (.vcf, photos), calendar (.ics), mail (.eml/.mbox/.mht: safe HTML, attachments open/save), GPX/KML/TCX/GeoJSON (track drawing,
+  distance, time, climb), STL/OBJ 3D (turn, zoom, wireframe), fonts (try any text), certificates (validity, fingerprints, SAN; keys never shown),
+  subtitle list, CBZ/CBT comics, TIFF/TGA/PSD/PNM/EXR/DDS pictures, HEIC/AVIF
+- Settings > Supported formats (597 extensions, search by .ext)
+- Viewer banner (remote `ads.viewerBanner`) on list/table viewers only
+
 ## Ideas taken from other file managers
 (From general knowledge of Google Files, Xiaomi/MIUI, Samsung My Files, Oppo/Realme (ColorOS), iOS Files, Windows Explorer,
 macOS Finder, Linux file managers. Own UI and names; nothing copied.)

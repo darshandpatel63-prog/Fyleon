@@ -68,3 +68,12 @@ Example JSON:
   Download/<sub>), `scanFiles`, `videoFrame` (screenshot to Pictures/Fyleon), `isPowerSave`. Media3 engine: `volume`.
 - `features/preview/preview_prefs.dart`: which previewable types open as preview first; `ViewerScreen` is now a ConsumerWidget and routes them to `PreviewScreen(codeItem:)`.
 - `features/video/video_tools.dart`: quick tool row model + customise sheet; A-B loop model.
+
+## Session 18 additions: formats
+- `features/formats/`: `format_catalog.dart` (catalog, pure), `magic.dart` (content detection, pure), `format_details.dart` (header facts, pure),
+  `format_router.dart` (`routeByFormat()` called first in `ViewerScreen`; `viewerById()` for "Open as"), `inspector_screen.dart` (R0/R1 for every file),
+  `format_scaffold.dart` (shared app bar + viewer banner + `FormatLoader` that parses in an isolate), `supported_formats_screen.dart`.
+- `features/formats/parsers/*` = pure Dart parsers (csv, tree, pim, mime, geo, mesh, font, cert, doc) - all unit tested in `test/session18_test.dart`.
+- `features/formats/viewers/*` = the screens. Heavy parsing always runs through `compute` (separate isolate).
+- `UnsupportedViewerScreen` now only forwards to the Inspector.
+

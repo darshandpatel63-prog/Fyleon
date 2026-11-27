@@ -24,6 +24,7 @@ class RemoteSettings {
     this.videoInterstitialEveryNCloses = 2,
     this.videoInterstitialMinWatchSeconds = 30,
     this.videoInterstitialMinGapSeconds = 180,
+    this.viewerBannerEnabled = true,
   });
 
   final bool bannerEnabled;
@@ -51,6 +52,11 @@ class RemoteSettings {
   /// At least this many seconds between two full-screen ads (shared with the file-close interstitial).
   final int videoInterstitialMinGapSeconds;
 
+  /// Session 18: small banner at the bottom of the NEW format viewers that are lists / tables / info screens
+  /// (Inspector, CSV, JSON/XML tree, contacts, calendar, mail, fonts, subtitles, certificates, notebooks, ODF/RTF text).
+  /// Never on full-screen readers (comics, pictures, 3D, PDF, EPUB, video).
+  final bool viewerBannerEnabled;
+
   factory RemoteSettings.fromJson(Map<String, dynamic> j) {
     final ads = (j['ads'] as Map?)?.cast<String, dynamic>() ?? {};
     final themes = (j['themes'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -73,6 +79,7 @@ class RemoteSettings {
       videoInterstitialEveryNCloses: i(ads['videoInterstitialEvery'], 2, 1),
       videoInterstitialMinWatchSeconds: i(ads['videoInterstitialMinWatch'], 30, 0),
       videoInterstitialMinGapSeconds: i(ads['videoInterstitialMinGap'], 180, 60),
+      viewerBannerEnabled: b(ads['viewerBanner'], true),
     );
   }
 
@@ -91,6 +98,7 @@ class RemoteSettings {
           'videoInterstitialEvery': videoInterstitialEveryNCloses,
           'videoInterstitialMinWatch': videoInterstitialMinWatchSeconds,
           'videoInterstitialMinGap': videoInterstitialMinGapSeconds,
+          'viewerBanner': viewerBannerEnabled,
         },
         'themes': {'premiumUnlockHours': premiumThemeUnlockHours},
       };

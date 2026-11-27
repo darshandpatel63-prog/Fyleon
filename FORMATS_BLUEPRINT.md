@@ -5,6 +5,18 @@ Put this file in the repo root next to `FEATURES.md` / `ARCHITECTURE.md`. It is 
 
 ---
 
+## STATUS (session 18, 27 Nov 2026) - code written, not compiled yet
+- **F0 done (code written):** `lib/features/formats/format_catalog.dart` (597 extensions in the 26 families, level + viewer + honest note per family;
+  Dart constant instead of `assets/catalog/file_formats.json` for now), `magic.dart` (content detection, 80+ signatures, text guess, hex lines, strings),
+  `format_details.dart` (header facts: Windows PE, ELF, Java class, SQLite, WebAssembly, Safetensors, GGUF, BitTorrent), **Inspector** screen
+  (`inspector_screen.dart`: type by content, catalog level, facts, MD5/SHA-1/SHA-256, paged hex, strings, "Open as", "Open with another app").
+  Every file that has no real viewer now opens the Inspector (never an empty error screen). = every format of the list reaches **R0/R1**.
+- **R2 viewers built into the core (pure Dart, no packs needed):** CSV/TSV table, JSON (+JSONL) / XML tree, ODT/FODT, ODS/FODS, ODP (text), RTF, FB2,
+  Jupyter, VCF contacts, ICS calendar, EML/MBOX/MHT mail, GPX/KML/TCX/GeoJSON tracks, STL/OBJ 3D, TTF/OTF fonts, PEM/CRT/CER/DER/CSR certificates,
+  SRT/VTT/ASS subtitle list, CBZ/CBT comics, TIFF/TGA/PSD(merged)/PNM/EXR/DDS/CUR pictures (decoded in Dart), HEIC/AVIF via the phone.
+- **Settings > Supported formats** (section 11) with search, level filter and category chips.
+- NOT done yet: F1-F6 (Format Packs page, downloads, WASM), SQLite browser, 7z/RAR, RAW previews, MOBI, legacy DOC/XLS/PPT, DWG, map tiles.
+
 ## 0. Decisions in one screen
 
 1. **"Read" has levels.** Every format of the list gets at least level R1 (identify + safe inspect + hand-off). Rendering (R2) is added wherever a real, safe parser/renderer exists. Editing (R3) and creating (R4) are limited to formats where Fyleon can really round-trip.

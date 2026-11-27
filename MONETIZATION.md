@@ -13,6 +13,10 @@ one **interstitial when the user leaves the player**, only if the video played a
 full-screen ad, never in the background / pop-up window. Remote keys under `ads`: `videoInterstitial`, `videoInterstitialEvery`,
 `videoInterstitialMinWatch`, `videoInterstitialMinGap` (min 60 s). The same exit is not counted again by the file-close interstitial.
 The video library list keeps the normal bottom banner + native ads.
+Session 18 (new format viewers): the list / table / info viewers (Inspector, CSV, JSON/XML tree, contacts, calendar, mail, fonts, subtitles,
+certificates, notebooks, ODF/RTF/FB2 text, GPS) show ONE small banner under the content (never over it, never a pop-up), remote switch
+`ads.viewerBanner` (default true). Full-screen readers (comics, decoded pictures, 3D, PDF, EPUB, video) get NO banner.
+Closing any of these viewers counts for the normal file-close interstitial (every 4th close, min 180 s gap) exactly like the old viewers.
 Rewarded interstitial and app open: the ids are already in `config/fyleon_config.json` (and the test ids in `AppConfig`), but the app does not show these two formats yet (later, carefully capped).
 
 ## Which ads does a build show? (decided by the BUILD, not by editing files)

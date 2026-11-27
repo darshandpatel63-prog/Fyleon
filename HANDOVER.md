@@ -1,6 +1,6 @@
 # HANDOVER (read this first in every new chat)
 
-Last updated: 2026-11-27, end of session 17 (video v3.1; session 16 = video v3; sessions 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
+Last updated: 2026-11-27, end of session 18 (formats: Inspector + 18 new viewers; session 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
 
 ## Rules for the next session
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
@@ -212,6 +212,32 @@ Done:
 - Tests: `test/session8_test.dart` (toolbar layout, crop math, rotate/crop with the image package, apps filter, Dash helpers, loopback
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
+
+## Session 18: Formats (owner: "read FORMATS_BLUEPRINT.md, make all formats deeply readable, adjust ads for them") - code written, NOT compiled
+Honest scope: the blueprint lists ~600 extensions; "deep" viewers for all of them in one session is impossible (many need native engines or packs).
+Done: blueprint step **F0** for every format + 18 **R2 viewers inside the core** (pure Dart, no new packages). See FORMATS_BLUEPRINT.md "STATUS".
+- `lib/features/formats/` (new folder): catalog (597 extensions, 26 families, level + viewer + note), magic detection, header facts, router,
+  Inspector, shared scaffold/loader, Supported formats screen, `parsers/` (csv, tree, pim, mime, geo, mesh, font, cert, doc), `viewers/` (table, tree,
+  doc + notebook, contacts + calendar, mail, geo, 3D, fonts + certs + subtitles + decoded pictures + comics).
+- `ViewerScreen` calls `routeByFormat()` first (after "Open as preview"); unknown files and the old "unsupported" screen now open the Inspector.
+  Ambiguous extensions (.ts, .vhd, .key, .nc...) are checked by content (MPEG-TS -> video player, binary -> Inspector).
+- `file_kind.dart`: more image (heic, heif, avif, jfif), audio (m4b, amr, midi, aiff, wma...), video (mts, m2ts, mpg, flv, wmv...) and text extensions.
+- JSON now opens as a tree (button "Text / edit" = the old text viewer/editor). CSV opens as a table.
+- Ads: `FormatScaffold` shows ONE banner under list/table viewers (remote `ads.viewerBanner`, default on); no banner on comics / pictures / 3D;
+  the file-close interstitial applies as before (MONETIZATION.md).
+- Settings > Appearance: "Supported formats".
+- Tests: `test/session18_test.dart` (catalog, magic, hex, PE/ELF/torrent/safetensors facts, CSV, JSON/XML tree, vCard 3.0 + 2.1 QP, iCal, MIME
+  multipart + encoded words + safe HTML, GPX/KML/GeoJSON, OBJ/STL, RTF, flat ODT/ODS, FB2, Jupyter, font name table, a real openssl X.509 certificate).
+  Cert parser logic was cross-checked with a Python port on that certificate (found + fixed a UTCTime year bug before shipping).
+- Risks for the first build: `firstOrNull` / `.indexed` (Dart 3 core), `Color.r` / `toARGB32()` (new Flutter colour API), `XmlElement.getAttribute(namespace:)`,
+  `img.encodePng(level:)`, `Vertices.raw` / `drawRawPoints`, `HighlightView` language names.
+- NOT done (next): Format Packs page + downloads (F1-F2), SQLite browser, 7z/RAR (archive-plus), RAW previews, MOBI/AZW, legacy DOC/XLS/PPT, DWG/STEP,
+  map tiles for GPS, WOFF2, charset detection for old Cyrillic FB2/VCF (windows-1251 shows as latin1).
+## Next steps (session 18 view)
+1. Run "Android Build" debug. If Analyze/Test fails, send the log (test failures block the APK).
+2. Phone test with real files: CSV, JSON, XML, ODT, ODS, RTF, FB2, .ipynb, .vcf export, .ics export, .eml (Gmail "Download message"), GPX from a
+   sports app, STL/OBJ, a .ttf, a .crt, .srt, .cbz, TIFF/PSD, HEIC; unknown files -> Inspector (hashes, hex, Open as). Screenshots of anything wrong.
+3. Then: Formats F1-F2 (Packs page) or SQLite browser, or Gallery v1 - owner decides.
 
 ## Session 17: Video v3.1 (owner: "start v3.1, add all video features, check if bass / equalizer really work")
 Owner first sent a CI screenshot of the session 16 build: Analyze, Test and Build APK (debug) PASSED (session 16 code compiles). Only

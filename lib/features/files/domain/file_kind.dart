@@ -119,14 +119,14 @@ const _codeExt = {
   'lua', 'r', 'm', 'vue', 'svelte', 'dockerfile', 'properties', 'cfg', 'conf',
   'smali', 'pl', 'scala', 'groovy', 'tf', 'proto', 'graphql',
 };
-const _textExt = {'txt', 'md', 'markdown', 'log', 'csv', 'tsv', 'rtf', 'tex', 'nfo'};
-const _imageExt = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'wbmp', 'ico'};
+const _textExt = {'txt', 'md', 'markdown', 'log', 'csv', 'tsv', 'rtf', 'tex', 'nfo', 'srt', 'vtt', 'ass', 'ssa', 'vcf', 'ics', 'eml', 'gpx', 'kml', 'rst', 'org', 'adoc'};
+const _imageExt = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'wbmp', 'ico', 'jfif', 'heic', 'heif', 'avif'};
 const _archiveExt = {
   'zip', 'jar', 'war', 'aar', 'aab', 'ipa', 'tar', 'gz', 'tgz', 'rar', '7z',
   'bz2', 'xz',
 };
-const _audioExt = {'mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus'};
-const _videoExt = {'mp4', 'mkv', 'webm', 'avi', 'mov', '3gp', 'm4v'};
+const _audioExt = {'mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'm4b', 'amr', 'mid', 'midi', 'aif', 'aiff', 'wma', 'mka', 'oga', 'awb', '3ga'};
+const _videoExt = {'mp4', 'mkv', 'webm', 'avi', 'mov', '3gp', 'm4v', '3g2', 'mts', 'm2ts', 'mpg', 'mpeg', 'flv', 'wmv', 'ogv', 'vob', 'asf'};
 
 FileKind kindForExtension(String ext) {
   final e = ext.toLowerCase();
