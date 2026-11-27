@@ -1,0 +1,5 @@
+{
+  "_readme": "Written by the 'Packs key' workflow (.github/workflows/packs-key.yml). indexUrl = public address of packs_index.json, publicKey = base64 Ed25519 public key. Never put the PRIVATE key here.",
+  "indexUrl": "",
+  "publicKey": ""
+}

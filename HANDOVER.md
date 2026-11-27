@@ -1,6 +1,6 @@
 # HANDOVER (read this first in every new chat)
 
-Last updated: 2026-11-27, end of session 18 (formats: Inspector + 18 new viewers; session 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
+Last updated: 2026-11-27, end of session 19 (Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
 
 ## Rules for the next session
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
@@ -212,6 +212,27 @@ Done:
 - Tests: `test/session8_test.dart` (toolbar layout, crop math, rotate/crop with the image package, apps filter, Dash helpers, loopback
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
+
+## Session 19: Format Packs (owner: "make the download page") - code written, NOT compiled
+Build #55 (session 18b) PASSED: release APK + AAB built. Only test failing: `session18_test.dart: documents rtf`. Cause: the TEST file, not the
+parser: the Python script that wrote the test turned `\u8364` into the character U+8364 (a Chinese sign) instead of keeping the RTF escape.
+Fixed in the test (a Python port of the parser gives the expected "Cafe" + euro line). Expect "All tests passed" now.
+New (see FORMATS_BLUEPRINT.md "STATUS (session 19)", SECURITY.md "Format Packs"):
+- `lib/features/packs/` (page, manager, models, Ed25519 verifier), Settings > Appearance > "Format Packs", Inspector "Format Packs" button.
+- Native `isWifi` (MainActivity) for "Wi-Fi only".
+- `packs/catalog-extra` (first real data pack), `tool/build_packs.py`, `.github/workflows/packs-key.yml`, `.github/workflows/build-packs.yml`, `config/packs.json`.
+- Tests: `test/session19_test.dart` (RFC 8032 vectors, a list signed by build_packs.py with a throw-away key, entry / file rules, catalog merge).
+### OWNER SETUP (once, all on github.com from the phone)
+1. Create a new **public** empty repo, e.g. `fyleon-packs` (the Fyleon repo is private: phones cannot download from it).
+2. Give the `PUSH_TOKEN` fine-grained token: on **Fyleon** = Contents read/write + **Secrets read/write**; on **fyleon-packs** = Contents read/write.
+3. Actions > **Packs key** > Run (packs_repo = `darshandpatel63-prog/fyleon-packs`). It saves the secret `PACKS_SIGNING_KEY` and commits `config/packs.json`.
+4. Actions > **Build packs** > Run. It publishes release `packs-latest` (packs_index.json, .sig, catalog-extra-1.zip) in fyleon-packs.
+5. Build the app again (Android Build), open Settings > Format Packs > "More file types (catalog)" > Get.
+Without steps 1-4 the page still works and shows built-in + inspect-only families, with the message "Format Packs are not set up yet".
+### Next steps (session 19 view)
+1. Android Build (debug or release) with this ZIP; send the Summary "Failed tests" part if any.
+2. Owner setup 1-5, then test Get / Pause / Get again (resume) / Delete / Delete all / Wi-Fi only on mobile data.
+3. Then F3: a WASM runtime (needs a decision: pure-Dart interpreter vs. a package) for the first W pack (SQLite read-only or DXF).
 
 ## Session 18b (build #53 fix)
 - Build #53: compile error `model3d_viewer.dart`: `PointMode` / `Vertices` not defined (dart:ui types are not exported by material). FIX: `import 'dart:ui' as ui;`

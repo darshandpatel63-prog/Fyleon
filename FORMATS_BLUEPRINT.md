@@ -15,7 +15,22 @@ Put this file in the repo root next to `FEATURES.md` / `ARCHITECTURE.md`. It is 
   Jupyter, VCF contacts, ICS calendar, EML/MBOX/MHT mail, GPX/KML/TCX/GeoJSON tracks, STL/OBJ 3D, TTF/OTF fonts, PEM/CRT/CER/DER/CSR certificates,
   SRT/VTT/ASS subtitle list, CBZ/CBT comics, TIFF/TGA/PSD(merged)/PNM/EXR/DDS/CUR pictures (decoded in Dart), HEIC/AVIF via the phone.
 - **Settings > Supported formats** (section 11) with search, level filter and category chips.
-- NOT done yet: F1-F6 (Format Packs page, downloads, WASM), SQLite browser, 7z/RAR, RAW previews, MOBI, legacy DOC/XLS/PPT, DWG, map tiles.
+- NOT done yet: F3-F6 (WASM runtime + real W packs), SQLite browser, 7z/RAR, RAW previews, MOBI, legacy DOC/XLS/PPT, DWG, map tiles.
+
+## STATUS (session 19, 27 Nov 2026): F1 + F2 code written
+- **Settings > Format Packs** page (section 4.1 / 4.2): search (.ext / name / pack / tag), All / My formats / Available / Updates / Built in,
+  category chips, "N formats usable now, M more available", storage used + Delete all, Wi-Fi-only switch (default on, asks on mobile data),
+  Get / Update / Delete / Pause, detail sheet. Open-time prompt: Inspector shows a "Format Packs" button when the catalog names a pack.
+- **Install flow** (section 6): index + `.sig` fetched only when the page opens -> **Ed25519 check** (own pure-Dart verifier
+  `lib/features/packs/ed25519.dart`, RFC 8032 vectors in tests) -> HTTPS download with HTTP Range resume (`cache/packs/downloads`)
+  -> SHA-256 -> unzip in an isolate with file-type + path checks (no `.so/.dex/.jar/.apk/...`, no `..`) -> temp folder -> atomic move to
+  `files/packs/<id>/<version>/` -> `installed.json`. Kill switch: `"disabled": true` in the list.
+- **Kinds**: only D and W parse; N is refused by the app AND by `tool/build_packs.py`. W packs can be listed but there is no WASM runtime yet (F3).
+- **First real pack**: `packs/catalog-extra` (D, data only): ~100 more text / config / template / diagram-source extensions and glTF as a JSON tree.
+  The app merges it at start (`registerExtraFormats`): a pack may only ADD unknown extensions or UPGRADE inspect-only ones, and only to viewers
+  the app already has.
+- **Repo**: `packs/<id>/{pack.json, LICENSE, data/...}`, `tool/build_packs.py`, workflows `packs-key.yml` (makes the key once) and
+  `build-packs.yml` (builds, signs, publishes release `packs-latest` to a PUBLIC repo, because the Fyleon repo is private).
 
 ## 0. Decisions in one screen
 

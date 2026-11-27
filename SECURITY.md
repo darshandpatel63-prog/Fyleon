@@ -67,3 +67,13 @@ READ_EXTERNAL_STORAGE (<= Android 12). Play restricts all-files access; a declar
 - No app is "unhackable". Malicious files could exploit bugs in PDF/image libraries; keep plugins updated.
 - Rewarded-theme unlock is stored locally (prefs) and can be tampered with on rooted devices. Acceptable for cosmetics.
 - AI Vault (later) must use Keystore/Keychain + biometric gating; see AI_VAULT_SPEC.md.
+
+## Format Packs (session 19)
+- Packs are DATA (kind D) or sandboxed modules (kind W, not active yet). Native code (kind N: .so/.dex/.jar/.apk) is never downloaded:
+  refused by `tool/build_packs.py` and by the app (`validatePackFiles`).
+- The pack list (`packs_index.json`) is signed with Ed25519. The PRIVATE key exists only as the GitHub secret `PACKS_SIGNING_KEY`
+  (made by the "Packs key" workflow, passed to `gh secret set` through stdin, never printed). The PUBLIC key is in `config/packs.json`.
+- Every download: HTTPS + signature of the list + SHA-256 of the zip + allowed file types + no paths outside the pack folder.
+  A pack that fails any check is deleted and never used. Packs live in app-private storage and never touch the user's files.
+- Remote config cannot add a pack, change a download address or enable code; the list can only switch a pack OFF (`"disabled": true`).
+

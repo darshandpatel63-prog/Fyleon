@@ -1,0 +1,11 @@
+{
+  "id": "catalog-extra",
+  "name": "More file types (catalog)",
+  "category": "misc",
+  "kind": "D",
+  "version": 1,
+  "formats": ["gltf", "jsonld", "avsc", "mdx", "astro", "plantuml", "puml", "mmd", "dot", "gv", "http", "sln", "csproj", "bzl", "jinja", "hbs", "twig", "pug"],
+  "tags": ["catalog", "text", "config", "templates", "diagrams"],
+  "description": "Teaches Fyleon about extra text, config, template and diagram-source file types so they open in the text editor or the JSON tree instead of the Inspector. Data only: no code.",
+  "license": "Same licence as Fyleon (owner's own data)"
+}

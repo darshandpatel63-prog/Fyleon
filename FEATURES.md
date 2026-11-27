@@ -96,6 +96,11 @@ Legend: [x] done in code (untested on device) | [ ] planned
 - Settings > Supported formats (597 extensions, search by .ext)
 - Viewer banner (remote `ads.viewerBanner`) on list/table viewers only
 
+## Session 19: Format Packs (code written) - FORMATS_BLUEPRINT.md "STATUS (session 19)"
+- Settings > Format Packs: search, filters, categories, storage, Wi-Fi only, Get / Update / Delete / Pause-resume, signed + checked downloads
+- First pack "More file types (catalog)": ~100 extra text / config / template / diagram extensions + glTF as a tree
+- Inspector: "Format Packs" button for formats with a planned pack
+
 ## Ideas taken from other file managers
 (From general knowledge of Google Files, Xiaomi/MIUI, Samsung My Files, Oppo/Realme (ColorOS), iOS Files, Windows Explorer,
 macOS Finder, Linux file managers. Own UI and names; nothing copied.)

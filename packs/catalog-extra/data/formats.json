@@ -1,0 +1,179 @@
+{
+ "catalogPackVersion": 1,
+ "formats": [
+  {
+   "name": "glTF 3D scene (JSON)",
+   "category": "cad3d",
+   "extensions": [
+    "gltf"
+   ],
+   "level": "view",
+   "viewer": "tree",
+   "note": "Scene structure as a tree; 3D drawing of glTF is planned"
+  },
+  {
+   "name": "Linked data / schemas (JSON)",
+   "category": "data",
+   "extensions": [
+    "jsonld",
+    "avsc",
+    "schema",
+    "geojsonl",
+    "ldjson",
+    "map"
+   ],
+   "level": "edit",
+   "viewer": "tree"
+  },
+  {
+   "name": "Web framework sources",
+   "category": "web",
+   "extensions": [
+    "mdx",
+    "astro",
+    "cshtml",
+    "razor",
+    "ejs",
+    "hbs",
+    "handlebars",
+    "mustache",
+    "liquid",
+    "njk",
+    "jinja",
+    "jinja2",
+    "j2",
+    "twig",
+    "pug",
+    "jade",
+    "haml",
+    "slim",
+    "erb",
+    "jsp",
+    "asp",
+    "aspx"
+   ],
+   "level": "edit",
+   "viewer": "text"
+  },
+  {
+   "name": "Diagram sources",
+   "category": "misc",
+   "extensions": [
+    "plantuml",
+    "puml",
+    "pu",
+    "mmd",
+    "mermaid",
+    "dot",
+    "gv",
+    "d2",
+    "drawio",
+    "excalidraw"
+   ],
+   "level": "edit",
+   "viewer": "text",
+   "note": "Source text; drawing planned"
+  },
+  {
+   "name": "API / HTTP files",
+   "category": "code",
+   "extensions": [
+    "http",
+    "rest",
+    "graphqls",
+    "thrift",
+    "avdl",
+    "wsdl",
+    "raml"
+   ],
+   "level": "edit",
+   "viewer": "text"
+  },
+  {
+   "name": "Build & project files",
+   "category": "code",
+   "extensions": [
+    "sln",
+    "csproj",
+    "vbproj",
+    "fsproj",
+    "vcxproj",
+    "props",
+    "targets",
+    "xcconfig",
+    "pbxproj",
+    "gemspec",
+    "podspec",
+    "cabal",
+    "sbt",
+    "ninja",
+    "bzl",
+    "bazel",
+    "buck",
+    "meson",
+    "gn",
+    "gni",
+    "tfvars",
+    "pkr.hcl",
+    "nomad",
+    "jsonnet",
+    "libsonnet",
+    "cue",
+    "dhall",
+    "kdl",
+    "ron",
+    "zon",
+    "nimble"
+   ],
+   "level": "edit",
+   "viewer": "text"
+  },
+  {
+   "name": "Notebook & report text",
+   "category": "documents",
+   "extensions": [
+    "qmd",
+    "rmd",
+    "ipynb.txt",
+    "Rmd",
+    "wiki",
+    "mediawiki",
+    "textile",
+    "creole",
+    "pod",
+    "rdoc",
+    "man",
+    "1",
+    "me"
+   ],
+   "level": "edit",
+   "viewer": "text"
+  },
+  {
+   "name": "Dot files",
+   "category": "system",
+   "extensions": [
+    "dockerignore",
+    "prettierrc",
+    "eslintrc",
+    "babelrc",
+    "stylelintrc",
+    "nvmrc",
+    "htaccess",
+    "gitmodules",
+    "mailmap",
+    "clang-format",
+    "flake8",
+    "pylintrc",
+    "coveragerc",
+    "bashrc",
+    "zshrc",
+    "profile",
+    "inputrc",
+    "vimrc"
+   ],
+   "level": "edit",
+   "viewer": "text"
+  }
+ ]
+}

@@ -95,7 +95,7 @@ abstract final class Viewers {
 }
 
 class FormatInfo {
-  const FormatInfo(this.name, this.category, this.extensions, this.level, this.viewer, {this.note = ''});
+  const FormatInfo(this.name, this.category, this.extensions, this.level, this.viewer, {this.note = '', this.pack});
 
   final String name;
   final FormatCategory category;
@@ -105,7 +105,52 @@ class FormatInfo {
 
   /// Honest limit shown to the user ("first sheet only", "device dependent"...).
   final String note;
+
+  /// Format Pack that will add a real viewer later (blueprint section 7). null = none planned.
+  final String? pack;
+
+  /// From a downloaded data pack ("catalog-extra"): data only, the viewer must be one Fyleon already has.
+  static FormatInfo? fromPackJson(Object? j) {
+    if (j is! Map) return null;
+    final cat = FormatCategory.values.where((c) => c.name == j['category']).firstOrNull ?? FormatCategory.misc;
+    final level = ReadLevel.values.where((l) => l.name == j['level']).firstOrNull ?? ReadLevel.inspect;
+    final viewer = '${j['viewer'] ?? Viewers.inspect}';
+    if (!knownViewers.contains(viewer)) return null;
+    final exts = j['extensions'] is List ? (j['extensions'] as List).map((e) => '$e'.toLowerCase().replaceFirst('.', '')).where((e) => RegExp(r'^[a-z0-9_+-]{1,20}$').hasMatch(e)).toList() : <String>[];
+    if (exts.isEmpty) return null;
+    return FormatInfo('${j['name'] ?? 'Format'}', cat, exts, level, viewer, note: '${j['note'] ?? 'Added by the catalog pack'}');
+  }
 }
+
+/// Every viewer id the app has (a data pack can only point to these).
+const knownViewers = {
+  Viewers.pdf, Viewers.epub, Viewers.office, Viewers.pptx, Viewers.text, Viewers.image, Viewers.imageDecoded, Viewers.archive, Viewers.apk,
+  Viewers.media, Viewers.table, Viewers.tree, Viewers.font, Viewers.subtitles, Viewers.contacts, Viewers.calendar, Viewers.mail, Viewers.geo,
+  Viewers.model3d, Viewers.notebook, Viewers.odfText, Viewers.odfSheet, Viewers.odfSlides, Viewers.rtf, Viewers.fb2, Viewers.cert, Viewers.comic,
+  Viewers.inspect,
+};
+
+final List<FormatInfo> _extra = [];
+
+/// Formats added by the downloaded catalog pack. A pack entry may only ADD an unknown extension or UPGRADE one that
+/// the app can only inspect; it never replaces a real built-in viewer.
+int registerExtraFormats(List<FormatInfo> extra) {
+  var n = 0;
+  for (final f in extra) {
+    for (final e in f.extensions) {
+      final cur = _byExt[e];
+      if (cur == null || (cur.level == ReadLevel.inspect && f.level != ReadLevel.inspect)) {
+        _byExt[e] = f;
+        n++;
+      }
+    }
+    _extra.add(f);
+  }
+  return n;
+}
+
+/// Built-in catalog + catalog-pack entries (for the Supported formats and Format Packs pages).
+List<FormatInfo> get allFormats => [...formatCatalog, ..._extra];
 
 const _v = ReadLevel.view;
 const _e = ReadLevel.edit;
@@ -120,9 +165,9 @@ const formatCatalog = <FormatInfo>[
   FormatInfo('Pro images', _c, ['tif', 'tiff', 'tga', 'psd', 'pnm', 'pbm', 'pgm', 'ppm', 'pam', 'exr', 'cur', 'dds', 'pvr'], _v, Viewers.imageDecoded,
       note: 'Decoded inside Fyleon. PSD: merged picture only, no layers'),
   FormatInfo('SVG drawings', _c, ['svg', 'svgz'], _e, Viewers.text, note: 'Preview through "Open as preview" / Preview button'),
-  FormatInfo('Camera RAW', _c, ['dng', 'cr2', 'cr3', 'nef', 'arw', 'orf', 'rw2', 'raf', 'srw', 'pef'], _i, Viewers.inspect, note: 'Planned: embedded preview (pack img-raw)'),
+  FormatInfo('Camera RAW', _c, ['dng', 'cr2', 'cr3', 'nef', 'arw', 'orf', 'rw2', 'raf', 'srw', 'pef'], _i, Viewers.inspect, note: 'Planned: embedded preview (pack img-raw)', pack: 'img-raw'),
   FormatInfo('Design files', _c, ['xcf', 'kra', 'ora', 'pdn', 'cdr', 'eps', 'ps', 'emf', 'wmf', 'jxl', 'jp2', 'j2k', 'hdr', 'ktx', 'ktx2'], _i, Viewers.inspect,
-      note: 'Planned: design-preview / img-pro packs'),
+      note: 'Planned: design-preview / img-pro packs', pack: 'img-pro'),
 
   // ---------------------------------------------------------------- B. documents
   FormatInfo('Word (OOXML)', FormatCategory.documents, ['docx', 'docm', 'dotx', 'dotm'], _v, Viewers.office, note: 'Text and tables; macros never run'),
@@ -131,7 +176,7 @@ const formatCatalog = <FormatInfo>[
   FormatInfo('Plain text & markup', FormatCategory.documents, ['txt', 'text', 'md', 'markdown', 'rst', 'adoc', 'asciidoc', 'org', 'tex', 'latex', 'bib', 'typ', 'nfo', 'log', 'diff', 'patch'], _e,
       Viewers.text),
   FormatInfo('Legacy Word & others', FormatCategory.documents, ['doc', 'wps', 'wpd', 'hwp', 'hwpx', 'abw', 'pages', 'sxw', 'lwp'], _i, Viewers.inspect,
-      note: 'Planned: doc-legacy pack. "Try as text" may show the words'),
+      note: 'Planned: doc-legacy pack. "Try as text" may show the words', pack: 'doc-legacy'),
 
   // ---------------------------------------------------------------- C. PDF & publishing
   FormatInfo('PDF', FormatCategory.pdf, ['pdf', 'ai'], _v, Viewers.pdf),
@@ -143,7 +188,7 @@ const formatCatalog = <FormatInfo>[
   FormatInfo('CSV / TSV tables', FormatCategory.sheets, ['csv', 'tsv', 'tab', 'psv'], _v, Viewers.table, note: 'Sort, search, sticky header; 200 000 rows max'),
   FormatInfo('OpenDocument sheet', FormatCategory.sheets, ['ods', 'ots', 'fods'], _v, Viewers.odfSheet, note: 'All sheets, values (no formulas shown)'),
   FormatInfo('Legacy spreadsheets', FormatCategory.sheets, ['xls', 'xlsb', 'numbers', 'wk1', 'wks', '123', 'qpw', 'gnumeric', 'sxc', 'et'], _i, Viewers.inspect,
-      note: 'Planned: sheet-legacy pack'),
+      note: 'Planned: sheet-legacy pack', pack: 'sheet-legacy'),
 
   // ---------------------------------------------------------------- E. slides
   FormatInfo('PowerPoint (OOXML)', FormatCategory.slides, ['pptx', 'ppsx', 'potx', 'pptm'], _v, Viewers.pptx),
@@ -155,7 +200,7 @@ const formatCatalog = <FormatInfo>[
   FormatInfo('FictionBook', FormatCategory.ebooks, ['fb2'], _v, Viewers.fb2, note: 'Chapters, text, cover'),
   FormatInfo('Comics', FormatCategory.ebooks, ['cbz', 'cbt'], _v, Viewers.comic, note: 'Page by page, zoom'),
   FormatInfo('Kindle & others', FormatCategory.ebooks, ['mobi', 'azw', 'azw3', 'kfx', 'prc', 'cbr', 'cb7', 'ibooks', 'lit'], _i, Viewers.inspect,
-      note: 'Planned: ebook-extra pack. DRM files are never unlocked'),
+      note: 'Planned: ebook-extra pack. DRM files are never unlocked', pack: 'ebook-extra'),
 
   // ---------------------------------------------------------------- G. text & data
   FormatInfo('JSON family', FormatCategory.data, ['json', 'jsonc', 'json5', 'jsonl', 'ndjson', 'geojson', 'webmanifest', 'har', 'topojson'], _e, Viewers.tree,
@@ -164,7 +209,7 @@ const formatCatalog = <FormatInfo>[
   FormatInfo('Config & text data', FormatCategory.data, ['yaml', 'yml', 'toml', 'ini', 'cfg', 'conf', 'properties', 'env', 'editorconfig', 'sql', 'graphql', 'gql', 'proto', 'ttl', 'nt'], _e,
       Viewers.text),
   FormatInfo('Binary data', FormatCategory.data, ['msgpack', 'cbor', 'bson', 'parquet', 'avro', 'orc', 'pb', 'npy', 'npz', 'mat', 'rds', 'sav', 'dta'], _i, Viewers.inspect,
-      note: 'Planned: data-binary / sci-core packs'),
+      note: 'Planned: data-binary / sci-core packs', pack: 'data-binary'),
 
   // ---------------------------------------------------------------- H. code
   FormatInfo('Source code', FormatCategory.code, [
@@ -192,13 +237,13 @@ const formatCatalog = <FormatInfo>[
       Viewers.archive, note: 'Browse folders, open any file inside, extract'),
   FormatInfo('TAR / GZ / BZ2 / XZ', FormatCategory.archives, ['tar', 'gz', 'tgz', 'bz2', 'tbz2', 'xz', 'txz', 'ova', 'unitypackage'], _v, Viewers.archive),
   FormatInfo('7z / RAR / others', FormatCategory.archives, ['7z', 'rar', 'zst', 'lz4', 'lzma', 'cab', 'iso', 'cpio', 'rpm', 'deb', 'dmg', 'arj', 'zipx', 'wim'], _i, Viewers.inspect,
-      note: 'Planned: archive-plus pack'),
+      note: 'Planned: archive-plus pack', pack: 'archive-plus'),
 
   // ---------------------------------------------------------------- L. 3D & CAD
   FormatInfo('3D models', FormatCategory.cad3d, ['stl', 'obj'], _v, Viewers.model3d, note: 'Turn, zoom, wireframe / solid'),
   FormatInfo('CAD & G-code (text)', FormatCategory.cad3d, ['gcode', 'nc', 'scad', 'dxf', 'kicad_pcb', 'kicad_sch', 'ma'], _e, Viewers.text, note: 'Source text; drawing view planned (cad-view pack)'),
   FormatInfo('Other 3D / CAD', FormatCategory.cad3d, ['gltf', 'glb', 'ply', '3mf', 'fbx', 'dae', '3ds', 'usd', 'usdz', 'step', 'stp', 'iges', 'igs', 'dwg', 'blend', 'skp', 'f3d', 'rvt'], _i,
-      Viewers.inspect),
+      Viewers.inspect, pack: 'cad-view'),
 
   // ---------------------------------------------------------------- M. fonts
   FormatInfo('Fonts', FormatCategory.fonts, ['ttf', 'otf'], _v, Viewers.font, note: 'Name, style, version, sample text in any size'),
@@ -206,7 +251,7 @@ const formatCatalog = <FormatInfo>[
 
   // ---------------------------------------------------------------- N. databases
   FormatInfo('Databases', FormatCategory.databases, ['sqlite', 'sqlite3', 'db', 'db3', 'mdb', 'accdb', 'dbf', 'realm', 'ldb', 'rdb', 'duckdb'], _i, Viewers.inspect,
-      note: 'Planned: SQLite browser (read-only first)'),
+      note: 'Planned: SQLite browser (read-only first)', pack: 'db-view'),
 
   // ---------------------------------------------------------------- O. GIS
   FormatInfo('GPS tracks & places', FormatCategory.gis, ['gpx', 'kml', 'tcx'], _v, Viewers.geo, note: 'Track drawing, distance, points; no map tiles yet'),
@@ -323,7 +368,7 @@ int get catalogExtensionCount => _byExt.length;
 /// Search used by Settings > Supported formats: name, category, extension with or without dot.
 List<FormatInfo> searchFormats(String query, {FormatCategory? category}) {
   final q = query.trim().toLowerCase().replaceFirst(RegExp(r'^\.'), '');
-  return formatCatalog.where((f) {
+  return allFormats.where((f) {
     if (category != null && f.category != category) return false;
     if (q.isEmpty) return true;
     return f.name.toLowerCase().contains(q) || f.category.label.toLowerCase().contains(q) || f.extensions.any((e) => e == q || e.startsWith(q));

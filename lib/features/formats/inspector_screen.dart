@@ -10,6 +10,7 @@ import '../../core/native/native_bridge.dart';
 import '../../core/utils/format.dart';
 import '../../shared/widgets/animations.dart';
 import '../files/domain/file_item.dart';
+import '../packs/format_packs_screen.dart';
 import 'format_catalog.dart';
 import 'format_details.dart';
 import 'format_router.dart';
@@ -194,6 +195,13 @@ class _InspectorScreenState extends State<InspectorScreen> {
                       icon: const Icon(Icons.open_in_new_rounded),
                       label: const Text('Open with another app'),
                     ),
+                    // blueprint 4.2 "open-time prompt": a pack may add a real viewer for this format
+                    if (cat?.pack != null)
+                      OutlinedButton.icon(
+                        onPressed: () => Navigator.of(context).push(fadeSlideRoute(FormatPacksScreen(initialQuery: '.${item.ext}'))),
+                        icon: const Icon(Icons.extension_rounded),
+                        label: const Text('Format Packs'),
+                      ),
                   ],
                 ),
               ],

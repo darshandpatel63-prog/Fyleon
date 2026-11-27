@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
 import 'core/config/app_config.dart';
 import 'core/perf/power_manager.dart';
+import 'features/packs/pack_manager.dart';
 import 'core/storage/prefs.dart';
 import 'features/viewer/audio_engine.dart';
 
@@ -35,6 +36,8 @@ void main() {
       } catch (e) {
         debugPrint('power manager: $e');
       }
+      // formats added by a downloaded catalog pack (data only; never blocks the start)
+      unawaited(PacksController.loadInstalledData());
       final config = await AppConfig.load();
       runApp(
         ProviderScope(

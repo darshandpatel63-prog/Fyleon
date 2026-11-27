@@ -17,6 +17,7 @@ import '../dash/dash_state.dart';
 import '../viewer/viewer_prefs.dart';
 import 'open_mode_screen.dart';
 import '../formats/supported_formats_screen.dart';
+import '../packs/format_packs_screen.dart';
 import 'viewer_toolbar_screen.dart';
 import '../../core/perf/power_manager.dart';
 import '../samples/sample_generator.dart';
@@ -68,6 +69,13 @@ class SettingsScreen extends ConsumerWidget {
             subtitle: const Text('Every file type Fyleon knows and what it can do with it'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => Navigator.of(context).push(fadeSlideRoute(const SupportedFormatsScreen())),
+          ),
+          ListTile(
+            leading: Icon(Icons.extension_rounded, color: scheme.primary),
+            title: const Text('Format Packs'),
+            subtitle: const Text('Download or delete extra file formats'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(fadeSlideRoute(const FormatPacksScreen())),
           ),
           const _PowerModeTile(),
           const NativeAdTile(),

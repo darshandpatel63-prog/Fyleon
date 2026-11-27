@@ -258,6 +258,21 @@ class MainActivity : AudioServiceActivity() {
                         result.success(null)
                     }
                 }
+                "isWifi" -> {
+                    // Format Packs "Wi-Fi only": true on Wi-Fi / Ethernet (unmetered), false on mobile data
+                    try {
+                        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                        var wifi = false
+                        if (Build.VERSION.SDK_INT >= 23) {
+                            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+                            wifi = caps != null && (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) ||
+                                caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))
+                        }
+                        result.success(wifi)
+                    } catch (e: Exception) {
+                        result.success(false)
+                    }
+                }
                 "isPowerSave" -> {
                     try {
                         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager

@@ -268,6 +268,9 @@ class NativeBridge {
     }
   }
 
+  /// true on Wi-Fi / Ethernet (Format Packs "Wi-Fi only"). false on mobile data or when unknown.
+  Future<bool> isWifi() => _bool('isWifi');
+
   /// true when the phone's own battery saver is on.
   Future<bool> isPowerSave() => _bool('isPowerSave');
 

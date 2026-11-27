@@ -77,3 +77,10 @@ Example JSON:
 - `features/formats/viewers/*` = the screens. Heavy parsing always runs through `compute` (separate isolate).
 - `UnsupportedViewerScreen` now only forwards to the Inspector.
 
+## Session 19 additions: Format Packs
+- `features/packs/`: `ed25519.dart` (verify only, pure), `pack_models.dart` (config, index, installed, file rules; pure),
+  `pack_manager.dart` (`packsProvider`: fetch + verify list, resumable download, sha256, unzip in an isolate, install/delete,
+  `loadInstalledData()` called from `main()`), `format_packs_screen.dart`.
+- `config/packs.json` (asset): index address + public key. `packs/` + `tool/build_packs.py` + `build-packs.yml` / `packs-key.yml` on the repo side.
+- `format_catalog.dart`: `FormatInfo.pack`, `knownViewers`, `registerExtraFormats()`, `allFormats`.
+

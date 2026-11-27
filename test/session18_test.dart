@@ -282,7 +282,7 @@ void main() {
 
   group('documents', () {
     test('rtf', () {
-      final lines = parseRtf(r"{\rtf1\ansi{\fonttbl{\f0 Arial;}}\f0 Hello \b World\b0\par Caf\'e9 荤?\par}");
+      final lines = parseRtf(r"{\rtf1\ansi{\fonttbl{\f0 Arial;}}\f0 Hello \b World\b0\par Caf\'e9 \u8364?\par}");
       expect(lines.where((l) => l.isNotEmpty).toList(), ['Hello World', 'Café €']);
     });
     test('flat odt + ods', () {
