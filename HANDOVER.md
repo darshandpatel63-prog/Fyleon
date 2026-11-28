@@ -1,6 +1,6 @@
 # HANDOVER (read this first in every new chat)
 
-Last updated: 2026-11-28, end of session 22 (Gallery part 2: editor undo/redo, compare, exposure/warmth/sharpen/vignette; 21 = Gallery v1 part 1: timeline, albums, EXIF info, clean share; 20 = GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
+Last updated: 2026-11-28, end of session 23 (Gallery part 3 + build fix; 22 = Gallery part 2: editor undo/redo, compare, exposure/warmth/sharpen/vignette; 21 = Gallery v1 part 1: timeline, albums, EXIF info, clean share; 20 = GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
 
 ## Rules for the next session
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
@@ -212,6 +212,36 @@ Done:
 - Tests: `test/session8_test.dart` (toolbar layout, crop math, rotate/crop with the image package, apps filter, Dash helpers, loopback
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
+
+## Session 23: Gallery part 3 (rest of the Gallery) + build #64 fix - code written, NOT compiled
+### Build #64 fix (from the owner's GitHub screenshots)
+- Error: `'formatDate' is imported from both core/utils/format.dart and gpscamera/gps_format.dart` in `gallery/photo_info_sheet.dart` (2 places). Fix: `import '../gpscamera/gps_format.dart' show formatDecimalCoord;`.
+- "198 passed, 1 failed" = `test/video_test.dart` could not LOAD, because it reaches `photo_info_sheet.dart` through the viewer imports. Same fix. (Import-graph check done: no other test reaches it; no other file imports both format files.)
+- Session 21 code otherwise compiled in #64 (the log showed only those 2 errors).
+### What is new
+- **Gallery screen**: search (name or folder), Jump to date (exact scroll offsets, fixed 44 px headers), View menu (group by + pictures per row), More menu (Refresh, Find duplicates, Recently deleted = Trash), auto refresh when the app comes back after 45 s and whenever the editor / markup / collage / batch tools save something (`galleryDirty` notifier in `gallery_tools.dart`), no spinner flicker on refresh.
+- **Selection menu (...)**: Copy to album, Move to album (pick a folder or create a new album in Pictures/), Rename (pattern with {n} and {name}, keeps Favorites/Stars), Collage (2 to 9), Resize / convert, Move to Safe folder.
+- `gallery_tools.dart` (pure, tested): search, timeline metrics + offsets, rename pattern, batch convert (resize, JPG quality, JPG/PNG, ASCII watermark, strips EXIF/GPS), collage layouts + cover-crop + compose, exact duplicate finder (same size + SHA-256, never deletes by itself).
+- `gallery_actions.dart`: album picker, copy/move, rename, Safe move, Resize/convert sheet with progress + Stop (copies go to a "Fyleon Output" folder next to the originals).
+- `collage_screen.dart`: layouts per picture count, spacing, 6 background colours, saves to Pictures/Fyleon Collages.
+- `duplicates_screen.dart`: groups with thumbnails, Auto-select (keeps the OLDEST of each group), "Move N to Trash" with confirm.
+- `markup_screen.dart`: Pen, Highlighter, Arrow, Box, Circle, Text, **Redact (solid opaque black box, not blur)**, 8 colours, thickness, Undo/Redo, saves a copy (`_marked`) or replaces. Same painter for preview and full-size export. Pictures above 4096 px are drawn at 4096 px.
+- **Editor**: Straighten (-20..+20, auto-crop without empty corners), Highlights, Shadows, Tint (all in the same LUT pass as exposure/warmth).
+- **Viewer menu (...)**: Markup, Share without location, Slideshow 3/5/8 s (screen stays on, tap stops, stops at the last picture).
+- Tests: `test/session23_test.dart` (tools, collage, duplicates with real temp files, batch convert, straighten, light curves, arrow wings).
+### Risks for the first build
+`img.drawString(font: img.arial24, ...)`, `img.compositeImage`, `PopupMenuButton.iconColor`, `CheckedPopupMenuItem`, `ui.instantiateImageCodec(targetWidth/targetHeight)`, `showDatePicker`. If the analyzer complains, send the line.
+### Honest limits (what the Gallery still does NOT have)
+- No live MediaStore index (timeline uses the one-time storage scan; refresh is automatic but a scan takes seconds on big phones). Timeline time = file modified time, not EXIF date.
+- No map view / Places, no set-as-wallpaper / contact picture, no object or face search, no cloud.
+- The Safe folder is PIN-protected but its files are NOT encrypted yet (needs a crypto package decision; see SECURITY.md).
+- Editor: no curves/levels, no healing/clone, no stickers/frames/layers, crop is by ratio + zoom + pan (no free handles). Saving a JPEG drops EXIF (also location).
+- Formats: HEIC/AVIF only if the phone decodes them; RAW/TIFF/JXL/PSD not in the Gallery (see Format Packs F4).
+- Watermark: letters and numbers only (built-in bitmap font).
+### Next steps (session 23 view)
+1. Android Build (debug) with this ZIP. Paste the failing log part if any.
+2. Phone test (Gallery): search; jump to date on 5000+ photos; copy / move / new album; rename 10 photos; collage with 2, 4, 9 photos; resize 5 photos and check "Fyleon Output"; duplicates (copy a photo first); markup on a screenshot (redact, text, arrow) and open the result elsewhere; editor straighten / highlights / shadows / tint; slideshow; share without location.
+3. Then Music v1 (or MediaStore index / Safe-folder encryption if the owner prefers).
 
 ## Session 22: Gallery part 2 = photo editor upgrade - code written, NOT compiled
 Owner chose "Gallery part 2 (editor undo/redo, compare)". Sessions 18-22 are all uncompiled: run **Android Build (debug)** first.

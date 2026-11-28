@@ -1,11 +1,15 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/native/native_bridge.dart';
 import '../../core/utils/format.dart';
 import '../../shared/widgets/animations.dart';
 import '../files/domain/file_item.dart';
+import '../gallery/exif_reader.dart';
+import '../gallery/markup_screen.dart';
 import '../gallery/photo_info_sheet.dart';
 import 'file_neighbors.dart';
 import 'image_editor_screen.dart';
@@ -35,6 +39,9 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen> {
   bool _chrome = true;
   bool _zoomed = false;
   int _rev = 0;
+  Timer? _slide;
+
+  bool get _playing => _slide != null;
 
   int _startIndex() {
     final i = (widget.items ?? const <FileItem>[]).indexWhere((f) => f.path == widget.item.path);
@@ -51,8 +58,67 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen> {
 
   @override
   void dispose() {
+    if (_slide != null) NativeBridge.instance.keepScreenOn(false);
+    _slide?.cancel();
     _pc.dispose();
     super.dispose();
+  }
+
+  void _startSlideshow(int seconds) {
+    if (_items.length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('A slideshow needs at least 2 pictures.')));
+      return;
+    }
+    _slide?.cancel();
+    NativeBridge.instance.keepScreenOn(true);
+    setState(() {
+      _chrome = false;
+      _slide = Timer.periodic(Duration(seconds: seconds), (_) {
+        if (!mounted) return;
+        if (_index >= _items.length - 1) {
+          _stopSlideshow();
+        } else {
+          _pc.nextPage(duration: const Duration(milliseconds: 500), curve: Curves.easeInOut);
+        }
+      });
+    });
+  }
+
+  void _stopSlideshow() {
+    _slide?.cancel();
+    _slide = null;
+    NativeBridge.instance.keepScreenOn(false);
+    if (mounted) setState(() => _chrome = true);
+  }
+
+  void _toggleChrome() {
+    if (_playing) {
+      _stopSlideshow();
+    } else {
+      setState(() => _chrome = !_chrome);
+    }
+  }
+
+  Future<void> _markup() async {
+    final cur = _items[_index];
+    final saved = await Navigator.of(context).push<bool>(fadeSlideRoute(MarkupScreen(path: cur.path)));
+    if (saved == true && mounted) {
+      await FileImage(File(cur.path)).evict();
+      setState(() => _rev++);
+      if (widget.items == null) await _loadSiblings(cur.path);
+    }
+  }
+
+  Future<void> _shareClean() async {
+    final cur = _items[_index];
+    final messenger = ScaffoldMessenger.of(context);
+    final clean = await makePrivacyCopy(cur.path);
+    final ok = await NativeBridge.instance.shareFiles([clean ?? cur.path]);
+    if (!ok) {
+      messenger.showSnackBar(const SnackBar(content: Text('Sharing is not available on this device yet.')));
+    } else if (clean == null) {
+      messenger.showSnackBar(const SnackBar(content: Text('Only JPEG pictures can be cleaned. Shared as it is.')));
+    }
   }
 
   Future<void> _loadSiblings(String keepPath) async {
@@ -104,7 +170,7 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen> {
               itemBuilder: (context, i) => _ZoomPage(
                 key: ValueKey('${_items[i].path}#$_rev'),
                 item: _items[i],
-                onTap: () => setState(() => _chrome = !_chrome),
+                onTap: _toggleChrome,
                 onZoomChanged: (z) {
                   if (z != _zoomed && i == _index) setState(() => _zoomed = z);
                 },
@@ -143,6 +209,32 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen> {
                           ),
                         ),
                         IconButton(color: Colors.white, tooltip: 'Details', icon: const Icon(Icons.info_outline_rounded), onPressed: () => showPhotoInfo(context, cur)),
+                        PopupMenuButton<String>(
+                          iconColor: Colors.white,
+                          tooltip: 'More',
+                          onSelected: (v) {
+                            switch (v) {
+                              case 's3':
+                                _startSlideshow(3);
+                              case 's5':
+                                _startSlideshow(5);
+                              case 's8':
+                                _startSlideshow(8);
+                              case 'markup':
+                                _markup();
+                              case 'clean':
+                                _shareClean();
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'markup', child: ListTile(leading: Icon(Icons.draw_rounded), title: Text('Markup (draw, text, redact)'), contentPadding: EdgeInsets.zero)),
+                            PopupMenuItem(value: 'clean', child: ListTile(leading: Icon(Icons.location_off_rounded), title: Text('Share without location'), contentPadding: EdgeInsets.zero)),
+                            PopupMenuDivider(),
+                            PopupMenuItem(value: 's3', child: ListTile(leading: Icon(Icons.slideshow_rounded), title: Text('Slideshow - 3 seconds'), contentPadding: EdgeInsets.zero)),
+                            PopupMenuItem(value: 's5', child: ListTile(leading: Icon(Icons.slideshow_rounded), title: Text('Slideshow - 5 seconds'), contentPadding: EdgeInsets.zero)),
+                            PopupMenuItem(value: 's8', child: ListTile(leading: Icon(Icons.slideshow_rounded), title: Text('Slideshow - 8 seconds'), contentPadding: EdgeInsets.zero)),
+                          ],
+                        ),
                         ViewerActions(item: cur, color: Colors.white, hide: hide, onEdit: _edit),
                       ],
                     ),

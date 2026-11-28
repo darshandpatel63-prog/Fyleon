@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../../core/native/native_bridge.dart';
 import '../../core/utils/format.dart';
@@ -13,10 +14,15 @@ import '../files/application/collections_providers.dart';
 import '../files/data/trash_service.dart';
 import '../files/domain/file_category.dart';
 import '../files/domain/file_item.dart';
+import '../files/presentation/trash_screen.dart';
 import '../viewer/image_viewer.dart';
+import 'collage_screen.dart';
+import 'duplicates_screen.dart';
 import 'exif_reader.dart';
+import 'gallery_actions.dart';
 import 'gallery_logic.dart';
 import 'gallery_prefs.dart';
+import 'gallery_tools.dart';
 
 /// Gallery: timeline (day / month / year), Albums (device folders), Favorites, Screenshots, Camera, GIFs.
 /// With [albumPath] it shows one album only.
@@ -30,12 +36,46 @@ class GalleryScreen extends ConsumerStatefulWidget {
   ConsumerState<GalleryScreen> createState() => _GalleryScreenState();
 }
 
-class _GalleryScreenState extends ConsumerState<GalleryScreen> {
+class _GalleryScreenState extends ConsumerState<GalleryScreen> with WidgetsBindingObserver {
   GalleryTab _tab = GalleryTab.all;
   final Set<String> _selected = {};
   final Set<String> _gone = {};
+  final ScrollController _scroll = ScrollController();
+  final TextEditingController _searchCtl = TextEditingController();
+  bool _searching = false;
+  String _query = '';
+  DateTime _lastScan = DateTime.now();
 
   bool get _isAlbum => widget.albumPath != null;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    galleryDirty.addListener(_onDirty);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    galleryDirty.removeListener(_onDirty);
+    _scroll.dispose();
+    _searchCtl.dispose();
+    super.dispose();
+  }
+
+  /// Back from the phone's camera / another app: look for new pictures (at most once per 45 seconds).
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && DateTime.now().difference(_lastScan) > const Duration(seconds: 45)) {
+      _refresh();
+    }
+  }
+
+  /// The editor, markup, collage or batch tools saved something.
+  void _onDirty() {
+    if (mounted) _refresh();
+  }
 
   void _toast(String m) {
     if (!mounted) return;
@@ -49,6 +89,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> {
       });
 
   Future<void> _refresh() async {
+    _lastScan = DateTime.now();
     ref.invalidate(storageScanProvider);
     try {
       await ref.read(storageScanProvider.future);
@@ -130,6 +171,53 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> {
     _toast(moved == paths.length ? '$moved moved to Trash' : '$moved of ${paths.length} moved to Trash');
   }
 
+  Future<void> _copyMove({required bool move, required List<PhotoAlbum> albums}) async {
+    final dir = await pickAlbumFolder(context, albums, title: move ? 'Move to album' : 'Copy to album');
+    if (dir == null || !mounted) return;
+    final paths = _selected.toList();
+    final n = await copyOrMoveInto(ref, paths, dir, move: move);
+    if (!mounted) return;
+    if (move && n > 0) _gone.addAll(paths);
+    setState(_selected.clear);
+    _toast('$n ${move ? 'moved' : 'copied'} to ${p.basename(dir)}');
+  }
+
+  Future<void> _rename() async {
+    final paths = _selected.toList();
+    final pattern = await askRenamePattern(context, paths);
+    if (pattern == null || !mounted) return;
+    final n = await renameMany(ref, paths, pattern);
+    if (!mounted) return;
+    setState(_selected.clear);
+    _toast('$n renamed');
+  }
+
+  Future<void> _toSafe() async {
+    final paths = _selected.toList();
+    try {
+      final n = await moveToSafe(ref, paths);
+      if (!mounted) return;
+      _gone.addAll(paths);
+      setState(_selected.clear);
+      _toast('$n moved to the Safe folder');
+    } catch (e) {
+      _toast('Could not open the Safe folder');
+    }
+  }
+
+  Future<void> _jumpToDate(List<PhotoGroup> groups, int cols, double tile) async {
+    if (groups.isEmpty || !_scroll.hasClients) return;
+    final newest = photoTime(groups.first.items.first);
+    final oldest = photoTime(groups.last.items.last);
+    final last = DateTime(newest.year, newest.month, newest.day);
+    final first = DateTime(oldest.year, oldest.month, oldest.day);
+    final picked = await showDatePicker(context: context, initialDate: last, firstDate: first, lastDate: last, helpText: 'Jump to date');
+    if (picked == null || !mounted || !_scroll.hasClients) return;
+    final offsets = groupOffsets(groups, cols: cols, tile: tile);
+    final target = offsets[groupIndexForDate(groups, picked)].clamp(0.0, _scroll.position.maxScrollExtent);
+    await _scroll.animateTo(target, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
+  }
+
   // ------------------------------------------------------------------ build
 
   @override
@@ -140,17 +228,29 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> {
     final scheme = Theme.of(context).colorScheme;
     final selecting = _selected.isNotEmpty;
 
-    var all = (scan.valueOrNull?.byCategory[FileCategory.images] ?? const <FileItem>[]).where((f) => !_gone.contains(f.path)).toList();
+    final everything = (scan.valueOrNull?.byCategory[FileCategory.images] ?? const <FileItem>[]).where((f) => !_gone.contains(f.path)).toList();
+    var all = everything;
     if (_isAlbum) all = inAlbum(all, widget.albumPath!);
+    if (_query.trim().isNotEmpty) all = [for (final f in all) if (matchesQuery(f, _query)) f];
     final tab = _isAlbum ? GalleryTab.all : _tab;
     final visible = tab == GalleryTab.albums ? const <FileItem>[] : filterForTab(all, tab, favs);
     final groups = groupPhotos(visible, prefs.mode);
     final flat = [for (final g in groups) ...g.items];
+    final metrics = timelineMetrics(MediaQuery.sizeOf(context).width, prefs.columns);
 
     return PopScope(
-      canPop: !selecting,
+      canPop: !selecting && !_searching,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && selecting) setState(_selected.clear);
+        if (didPop) return;
+        if (selecting) {
+          setState(_selected.clear);
+        } else if (_searching) {
+          setState(() {
+            _searching = false;
+            _query = '';
+            _searchCtl.clear();
+          });
+        }
       },
       child: Scaffold(
         appBar: selecting
@@ -166,27 +266,75 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> {
                 ],
               )
             : AppBar(
-                title: Text(widget.albumName ?? 'Gallery'),
+                leading: _searching
+                    ? IconButton(
+                        icon: const Icon(Icons.arrow_back_rounded),
+                        onPressed: () => setState(() {
+                          _searching = false;
+                          _query = '';
+                          _searchCtl.clear();
+                        }),
+                      )
+                    : null,
+                title: _searching
+                    ? TextField(
+                        controller: _searchCtl,
+                        autofocus: true,
+                        decoration: const InputDecoration(hintText: 'Search name or folder', border: InputBorder.none),
+                        onChanged: (v) => setState(() => _query = v),
+                      )
+                    : Text(widget.albumName ?? 'Gallery'),
                 actions: [
-                  PopupMenuButton<GroupMode>(
-                    tooltip: 'Group by',
-                    icon: const Icon(Icons.calendar_view_day_rounded),
-                    initialValue: prefs.mode,
-                    onSelected: (m) => ref.read(galleryPrefsProvider.notifier).setMode(m),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(value: GroupMode.day, child: Text('Group by day')),
-                      PopupMenuItem(value: GroupMode.month, child: Text('Group by month')),
-                      PopupMenuItem(value: GroupMode.year, child: Text('Group by year')),
+                  if (!_searching) IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => setState(() => _searching = true)),
+                  if (_searching && _query.isNotEmpty)
+                    IconButton(
+                      tooltip: 'Clear',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () => setState(() {
+                        _query = '';
+                        _searchCtl.clear();
+                      }),
+                    ),
+                  if (!_searching && tab != GalleryTab.albums && groups.isNotEmpty)
+                    IconButton(tooltip: 'Jump to date', icon: const Icon(Icons.event_rounded), onPressed: () => _jumpToDate(groups, metrics.cols, metrics.tile)),
+                  PopupMenuButton<String>(
+                    tooltip: 'View',
+                    icon: const Icon(Icons.tune_rounded),
+                    onSelected: (v) {
+                      final n = int.parse(v.substring(1));
+                      if (v.startsWith('g')) {
+                        ref.read(galleryPrefsProvider.notifier).setMode(GroupMode.values[n]);
+                      } else {
+                        ref.read(galleryPrefsProvider.notifier).setColumns(n);
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem<String>(enabled: false, height: 32, child: Text('Group by')),
+                      for (final m in GroupMode.values)
+                        CheckedPopupMenuItem<String>(value: 'g${m.index}', checked: prefs.mode == m, child: Text(switch (m) { GroupMode.day => 'Day', GroupMode.month => 'Month', GroupMode.year => 'Year' })),
+                      const PopupMenuDivider(),
+                      const PopupMenuItem<String>(enabled: false, height: 32, child: Text('Pictures per row')),
+                      for (final c in [2, 3, 4, 5, 6]) CheckedPopupMenuItem<String>(value: 'c$c', checked: prefs.columns == c, child: Text('$c')),
                     ],
                   ),
-                  PopupMenuButton<int>(
-                    tooltip: 'Pictures per row',
-                    icon: const Icon(Icons.grid_view_rounded),
-                    initialValue: prefs.columns,
-                    onSelected: (c) => ref.read(galleryPrefsProvider.notifier).setColumns(c),
-                    itemBuilder: (_) => [for (final c in [2, 3, 4, 5, 6]) PopupMenuItem(value: c, child: Text('$c per row'))],
+                  PopupMenuButton<String>(
+                    tooltip: 'More',
+                    onSelected: (v) {
+                      switch (v) {
+                        case 'refresh':
+                          _refresh();
+                        case 'dups':
+                          Navigator.of(context).push(fadeSlideRoute(DuplicatesScreen(items: everything)));
+                        case 'trash':
+                          Navigator.of(context).push(fadeSlideRoute(const TrashScreen()));
+                      }
+                    },
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(value: 'refresh', child: ListTile(leading: Icon(Icons.refresh_rounded), title: Text('Refresh'), contentPadding: EdgeInsets.zero)),
+                      PopupMenuItem(value: 'dups', child: ListTile(leading: Icon(Icons.difference_outlined), title: Text('Find duplicates'), contentPadding: EdgeInsets.zero)),
+                      PopupMenuItem(value: 'trash', child: ListTile(leading: Icon(Icons.delete_outline_rounded), title: Text('Recently deleted'), contentPadding: EdgeInsets.zero)),
+                    ],
                   ),
-                  IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _refresh),
                 ],
               ),
         body: Column(
@@ -215,6 +363,8 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> {
               ),
             Expanded(
               child: scan.when(
+                skipLoadingOnReload: true,
+                skipLoadingOnRefresh: true,
                 loading: () => const Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -232,6 +382,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> {
                   return RefreshIndicator(
                     onRefresh: _refresh,
                     child: _Timeline(
+                      controller: _scroll,
                       groups: groups,
                       columns: prefs.columns,
                       favorites: favs,
@@ -281,6 +432,38 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> {
                         },
                       ),
                       IconButton(tooltip: 'Move to Trash', icon: Icon(Icons.delete_outline_rounded, color: scheme.error), onPressed: _trash),
+                      PopupMenuButton<String>(
+                        tooltip: 'More',
+                        icon: const Icon(Icons.more_vert_rounded),
+                        onSelected: (v) {
+                          switch (v) {
+                            case 'copy':
+                              _copyMove(move: false, albums: groupAlbums(everything));
+                            case 'move':
+                              _copyMove(move: true, albums: groupAlbums(everything));
+                            case 'rename':
+                              _rename();
+                            case 'collage':
+                              Navigator.of(context).push(fadeSlideRoute(CollageScreen(paths: _selected.toList())));
+                            case 'resize':
+                              showBatchSheet(context, _selected.toList());
+                            case 'safe':
+                              _toSafe();
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          const PopupMenuItem(value: 'copy', child: ListTile(leading: Icon(Icons.copy_rounded), title: Text('Copy to album'), contentPadding: EdgeInsets.zero)),
+                          const PopupMenuItem(value: 'move', child: ListTile(leading: Icon(Icons.drive_file_move_outline), title: Text('Move to album'), contentPadding: EdgeInsets.zero)),
+                          const PopupMenuItem(value: 'rename', child: ListTile(leading: Icon(Icons.drive_file_rename_outline), title: Text('Rename'), contentPadding: EdgeInsets.zero)),
+                          PopupMenuItem(
+                            value: 'collage',
+                            enabled: _selected.length >= 2 && _selected.length <= 9,
+                            child: const ListTile(leading: Icon(Icons.dashboard_customize_outlined), title: Text('Collage (2 to 9)'), contentPadding: EdgeInsets.zero),
+                          ),
+                          const PopupMenuItem(value: 'resize', child: ListTile(leading: Icon(Icons.photo_size_select_large_rounded), title: Text('Resize / convert'), contentPadding: EdgeInsets.zero)),
+                          const PopupMenuItem(value: 'safe', child: ListTile(leading: Icon(Icons.lock_outline_rounded), title: Text('Move to Safe folder'), contentPadding: EdgeInsets.zero)),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -312,6 +495,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> {
 
 class _Timeline extends StatelessWidget {
   const _Timeline({
+    required this.controller,
     required this.groups,
     required this.columns,
     required this.favorites,
@@ -321,6 +505,7 @@ class _Timeline extends StatelessWidget {
     required this.onToggleGroup,
   });
 
+  final ScrollController controller;
   final List<PhotoGroup> groups;
   final int columns;
   final Set<String> favorites;
@@ -333,21 +518,25 @@ class _Timeline extends StatelessWidget {
   Widget build(BuildContext context) {
     final width = MediaQuery.sizeOf(context).width;
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    final cols = width > 700 ? columns + 2 : columns;
-    const gap = 2.0;
-    final tile = (width - gap * (cols - 1)) / cols;
+    final m = timelineMetrics(width, columns);
+    final cols = m.cols;
+    final tile = m.tile;
+    const gap = kGridGap;
     final cacheWidth = (tile * dpr).round().clamp(64, 600);
     final scheme = Theme.of(context).colorScheme;
     final selecting = selected.isNotEmpty;
 
     return CustomScrollView(
+      controller: controller,
       physics: const AlwaysScrollableScrollPhysics(),
       cacheExtent: 600,
       slivers: [
         for (final g in groups) ...[
           SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 6, 6),
+            child: SizedBox(
+              height: kGroupHeaderHeight,
+              child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 6, 0),
               child: Row(
                 children: [
                   Expanded(
@@ -367,6 +556,7 @@ class _Timeline extends StatelessWidget {
                     ),
                 ],
               ),
+            ),
             ),
           ),
           SliverGrid(

@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import '../../shared/widgets/bottom_safe.dart';
 import '../files/data/file_ops.dart';
 import '../gallery/edit_history.dart';
+import '../gallery/gallery_tools.dart';
 
 // ---------------------------------------------------------------- edit model (pure, testable)
 
@@ -35,6 +36,10 @@ class EditParams {
     this.warmth = 0.0,
     this.sharpen = 0.0,
     this.vignette = 0.0,
+    this.straighten = 0.0,
+    this.highlights = 0.0,
+    this.shadows = 0.0,
+    this.tint = 0.0,
   });
 
   final int turns; // quarter turns clockwise
@@ -61,6 +66,18 @@ class EditParams {
   /// 0 .. 1 (dark corners)
   final double vignette;
 
+  /// Tilt in degrees, -20 .. +20 (the picture is cropped so no empty corners remain).
+  final double straighten;
+
+  /// -1 (darker bright parts) .. +1 (brighter bright parts)
+  final double highlights;
+
+  /// -1 (darker dark parts) .. +1 (lighter dark parts)
+  final double shadows;
+
+  /// -1 (green) .. +1 (magenta)
+  final double tint;
+
   bool get isIdentity =>
       turns % 4 == 0 &&
       !flipH &&
@@ -74,7 +91,11 @@ class EditParams {
       exposure == 0 &&
       warmth == 0 &&
       sharpen == 0 &&
-      vignette == 0;
+      vignette == 0 &&
+      straighten == 0 &&
+      highlights == 0 &&
+      shadows == 0 &&
+      tint == 0;
 
   @override
   bool operator ==(Object other) =>
@@ -93,10 +114,14 @@ class EditParams {
       other.exposure == exposure &&
       other.warmth == warmth &&
       other.sharpen == sharpen &&
-      other.vignette == vignette;
+      other.vignette == vignette &&
+      other.straighten == straighten &&
+      other.highlights == highlights &&
+      other.shadows == shadows &&
+      other.tint == tint;
 
   @override
-  int get hashCode => Object.hash(turns, flipH, flipV, filter, brightness, contrast, saturation, crop, zoom, panX, panY, exposure, warmth, sharpen, vignette);
+  int get hashCode => Object.hash(turns, flipH, flipV, filter, brightness, contrast, saturation, crop, zoom, panX, panY, exposure, warmth, sharpen, vignette, straighten, highlights, shadows, tint);
 
   EditParams copyWith({
     int? turns,
@@ -114,6 +139,10 @@ class EditParams {
     double? warmth,
     double? sharpen,
     double? vignette,
+    double? straighten,
+    double? highlights,
+    double? shadows,
+    double? tint,
   }) =>
       EditParams(
         turns: turns ?? this.turns,
@@ -131,29 +160,59 @@ class EditParams {
         warmth: warmth ?? this.warmth,
         sharpen: sharpen ?? this.sharpen,
         vignette: vignette ?? this.vignette,
+        straighten: straighten ?? this.straighten,
+        highlights: highlights ?? this.highlights,
+        shadows: shadows ?? this.shadows,
+        tint: tint ?? this.tint,
       );
 }
 
-/// Exposure (in stops) and warmth in ONE pass with look-up tables. Pure, unit tested.
-/// Works on any decoded picture (converted to 8 bit first). Returns the same image object when nothing changes.
-img.Image applyLight(img.Image im, {double exposure = 0, double warmth = 0}) {
-  if (exposure == 0 && warmth == 0) return im;
+/// Exposure (stops), highlights, shadows, warmth and tint in ONE pass with look-up tables.
+/// Pure, unit tested. Works on any decoded picture (converted to 8 bit first).
+/// Returns the same image object when nothing changes.
+img.Image applyLight(img.Image im, {double exposure = 0, double warmth = 0, double highlights = 0, double shadows = 0, double tint = 0}) {
+  if (exposure == 0 && warmth == 0 && highlights == 0 && shadows == 0 && tint == 0) return im;
   var work = im;
   if (work.hasPalette || work.format != img.Format.uint8) {
     work = work.convert(format: img.Format.uint8, numChannels: work.numChannels < 3 ? 3 : work.numChannels);
   }
   final gain = math.pow(2, exposure).toDouble();
-  final shift = warmth * 28;
+  final warm = warmth * 28;
+  final tintShift = tint * 20;
   int clamp8(double v) => v < 0 ? 0 : (v > 255 ? 255 : v.round());
-  final rLut = List<int>.generate(256, (i) => clamp8(i * gain + shift));
-  final gLut = List<int>.generate(256, (i) => clamp8(i * gain + shift * 0.15));
-  final bLut = List<int>.generate(256, (i) => clamp8(i * gain - shift));
+  double tone(int i) {
+    var v = (i / 255 * gain).clamp(0.0, 1.0);
+    if (shadows != 0 || highlights != 0) {
+      final sh = 3 * v * (1 - v) * (1 - v); // bell over the dark half
+      final hi = 3 * v * v * (1 - v); // bell over the bright half
+      v = (v + shadows * 0.4 * sh + highlights * 0.4 * hi).clamp(0.0, 1.0);
+    }
+    return v * 255;
+  }
+
+  final base = List<double>.generate(256, tone);
+  final rLut = List<int>.generate(256, (i) => clamp8(base[i] + warm + tintShift * 0.4));
+  final gLut = List<int>.generate(256, (i) => clamp8(base[i] + warm * 0.15 - tintShift));
+  final bLut = List<int>.generate(256, (i) => clamp8(base[i] - warm + tintShift * 0.4));
   for (final px in work) {
     px.r = rLut[px.r.toInt()];
     px.g = gLut[px.g.toInt()];
     px.b = bLut[px.b.toInt()];
   }
   return work;
+}
+
+/// Size (width, height) of the biggest same-shape rectangle that fits inside a [w] x [h] picture
+/// turned by [degrees] (so no empty corners). Pure, unit tested.
+({int w, int h}) straightenCropSize(int w, int h, double degrees) {
+  if (degrees == 0) return (w: w, h: h);
+  final a = degrees.abs() * math.pi / 180;
+  final c = math.cos(a);
+  final sn = math.sin(a);
+  final s1 = w / (w * c + h * sn);
+  final s2 = h / (w * sn + h * c);
+  final s = math.min(1.0, math.min(s1, s2));
+  return (w: math.max(1, (w * s).floor()), h: math.max(1, (h * s).floor()));
 }
 
 /// Crop rectangle (x, y, w, h) for an image of [w] x [h]. Pure math, unit tested.
@@ -221,6 +280,16 @@ Uint8List? applyEdits(EditJob job) {
   if (e.flipH) im = img.flip(im, direction: img.FlipDirection.horizontal);
   if (e.flipV) im = img.flip(im, direction: img.FlipDirection.vertical);
 
+  if (e.straighten != 0) {
+    final w0 = im.width;
+    final h0 = im.height;
+    im = img.copyRotate(im, angle: e.straighten, interpolation: img.Interpolation.linear);
+    final size = straightenCropSize(w0, h0, e.straighten);
+    final cw = math.min(size.w, im.width);
+    final ch = math.min(size.h, im.height);
+    im = img.copyCrop(im, x: ((im.width - cw) / 2).round(), y: ((im.height - ch) / 2).round(), width: cw, height: ch);
+  }
+
   if (e.crop != 0 || e.zoom > 1) {
     final r = cropRect(im.width, im.height, e.crop, e.zoom, e.panX, e.panY);
     im = img.copyCrop(im, x: r[0], y: r[1], width: r[2], height: r[3]);
@@ -243,7 +312,7 @@ Uint8List? applyEdits(EditJob job) {
   if (e.brightness != 1 || e.contrast != 1 || e.saturation != 1) {
     im = img.adjustColor(im, brightness: e.brightness, contrast: e.contrast, saturation: e.saturation);
   }
-  im = applyLight(im, exposure: e.exposure, warmth: e.warmth);
+  im = applyLight(im, exposure: e.exposure, warmth: e.warmth, highlights: e.highlights, shadows: e.shadows, tint: e.tint);
   if (e.sharpen > 0) {
     im = img.convolution(im, filter: const [0, -1, 0, -1, 5, -1, 0, -1, 0], div: 1, amount: e.sharpen);
   }
@@ -397,6 +466,7 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
       }
       await File(target).writeAsBytes(bytes, flush: true);
       messenger.showSnackBar(SnackBar(content: Text('Saved: ${p.basename(target)}')));
+      galleryDirty.value++;
       navigator.pop(true);
     } catch (e) {
       if (mounted) setState(() => _saving = false);
@@ -499,7 +569,7 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        SizedBox(height: 150, child: _panel(scheme)),
+                        SizedBox(height: 170, child: _panel(scheme)),
                         Row(
                           children: [
                             for (final t in const [
@@ -576,13 +646,19 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
           ],
         );
       case 1:
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 0),
           children: [
-            _toolButton(Icons.rotate_left_rounded, 'Left', () => _set(_e.copyWith(turns: _e.turns - 1))),
-            _toolButton(Icons.rotate_right_rounded, 'Right', () => _set(_e.copyWith(turns: _e.turns + 1))),
-            _toolButton(Icons.flip_rounded, 'Flip', () => _set(_e.copyWith(flipH: !_e.flipH))),
-            _toolButton(Icons.flip_rounded, 'Mirror', () => _set(_e.copyWith(flipV: !_e.flipV)), turns: 1),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _toolButton(Icons.rotate_left_rounded, 'Left', () => _set(_e.copyWith(turns: _e.turns - 1))),
+                _toolButton(Icons.rotate_right_rounded, 'Right', () => _set(_e.copyWith(turns: _e.turns + 1))),
+                _toolButton(Icons.flip_rounded, 'Flip', () => _set(_e.copyWith(flipH: !_e.flipH))),
+                _toolButton(Icons.flip_rounded, 'Mirror', () => _set(_e.copyWith(flipV: !_e.flipV)), turns: 1),
+              ],
+            ),
+            _slider('Straighten', _e.straighten, -20, 20, (v) => _live(_e.copyWith(straighten: v)), (v) => _render()),
           ],
         );
       case 2:
@@ -615,6 +691,8 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
           children: [
             _slider('Exposure', _e.exposure, -1.5, 1.5, (v) => _live(_e.copyWith(exposure: v)), (v) => _render()),
+            _slider('Highlights', _e.highlights, -1, 1, (v) => _live(_e.copyWith(highlights: v)), (v) => _render()),
+            _slider('Shadows', _e.shadows, -1, 1, (v) => _live(_e.copyWith(shadows: v)), (v) => _render()),
             _slider('Brightness', _e.brightness, 0.5, 1.5, (v) => _live(_e.copyWith(brightness: v)), (v) => _render()),
             _slider('Contrast', _e.contrast, 0.5, 1.5, (v) => _live(_e.copyWith(contrast: v)), (v) => _render()),
           ],
@@ -625,6 +703,7 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
           children: [
             _slider('Color', _e.saturation, 0.0, 2.0, (v) => _live(_e.copyWith(saturation: v)), (v) => _render()),
             _slider('Warmth', _e.warmth, -1, 1, (v) => _live(_e.copyWith(warmth: v)), (v) => _render()),
+            _slider('Tint', _e.tint, -1, 1, (v) => _live(_e.copyWith(tint: v)), (v) => _render()),
           ],
         );
       default:

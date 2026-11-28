@@ -151,3 +151,9 @@ macOS Finder, Linux file managers. Own UI and names; nothing copied.)
 ### Photo editor (session 22)
 - Undo / Redo / Reset all, hold-to-compare with the original, discard prompt.
 - Tools: Crop, Rotate/Flip, Filters, Light (exposure, brightness, contrast), Color (color, warmth), Detail (sharpen, vignette). Save as copy or replace.
+
+### Gallery part 3 (session 23)
+- Search, Jump to date, View menu, auto refresh, Recently deleted, Find duplicates.
+- Selection: copy / move to album (new album too), rename pattern, collage (2-9), resize / convert / watermark, Safe folder.
+- Viewer: Markup (pen, highlighter, arrow, box, circle, text, solid redact), Share without location, Slideshow.
+- Editor: Straighten, Highlights, Shadows, Tint.

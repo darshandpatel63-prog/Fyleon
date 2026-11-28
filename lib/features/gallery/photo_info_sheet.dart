@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../core/utils/format.dart';
 import '../files/domain/file_item.dart';
-import '../gpscamera/gps_format.dart';
+import '../gpscamera/gps_format.dart' show formatDecimalCoord;
 import 'exif_reader.dart';
 
 /// Bottom sheet with the facts of one picture (file facts + EXIF when the file has it).
