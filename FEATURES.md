@@ -147,3 +147,7 @@ macOS Finder, Linux file managers. Own UI and names; nothing copied.)
 - Albums = device folders (Camera first). Multi-select: favorite, share, share without location (clean JPEG copy), Dash, Trash.
 - Picture viewer: swipes in gallery order; Details sheet with camera, lens, settings, date taken, size and location (EXIF, JPEG).
 - Planned (part 2): editor undo/redo + before/after, exposure/warmth, MediaStore index, add to album, markup, duplicates, map view.
+
+### Photo editor (session 22)
+- Undo / Redo / Reset all, hold-to-compare with the original, discard prompt.
+- Tools: Crop, Rotate/Flip, Filters, Light (exposure, brightness, contrast), Color (color, warmth), Detail (sharpen, vignette). Save as copy or replace.

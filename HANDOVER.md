@@ -1,6 +1,6 @@
 # HANDOVER (read this first in every new chat)
 
-Last updated: 2026-11-28, end of session 21 (Gallery v1 part 1: timeline, albums, EXIF info, clean share; 20 = GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
+Last updated: 2026-11-28, end of session 22 (Gallery part 2: editor undo/redo, compare, exposure/warmth/sharpen/vignette; 21 = Gallery v1 part 1: timeline, albums, EXIF info, clean share; 20 = GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
 
 ## Rules for the next session
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
@@ -212,6 +212,24 @@ Done:
 - Tests: `test/session8_test.dart` (toolbar layout, crop math, rotate/crop with the image package, apps filter, Dash helpers, loopback
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
+
+## Session 22: Gallery part 2 = photo editor upgrade - code written, NOT compiled
+Owner chose "Gallery part 2 (editor undo/redo, compare)". Sessions 18-22 are all uncompiled: run **Android Build (debug)** first.
+### What is new
+- `lib/features/gallery/edit_history.dart` (pure, tested): `EditHistory<T>` undo / redo (limit 60). Buttons = one step; one slider drag = one step (checkpoint on finger down); a touch without change is skipped.
+- `viewer/image_editor_screen.dart`: AppBar **Undo / Redo / Reset all / Save**; **Hold to compare** (button bottom right, or long-press on the picture) shows the original with an "Original" label; "Discard your edits?" prompt on close / back (also after a back gesture).
+- Tools now: Crop, Rotate, Filters, **Light** (exposure -1.5..+1.5 stops, brightness, contrast), **Color** (color, **warmth**), **Detail** (**sharpen**, **vignette**). `EditParams` got `exposure`, `warmth`, `sharpen`, `vignette` + `==` (old fields and old tests unchanged).
+- `applyLight()` (pure, tested): exposure + warmth in one pass with look-up tables (own code, not the `image` package's `exposure` option, to avoid guessing its meaning). Sharpen = 3x3 convolution (`img.convolution`), vignette = `img.vignette`.
+- Tests: `test/session21_test.dart` group "editor part 2" (history, equality/identity, applyLight maths, applyEdits with all new steps).
+### Risks for the first build
+`img.convolution(filter:, div:, amount:)` and `img.vignette(start:, end:, amount:)` argument names (image 4.x), `Image.convert(format:, numChannels:)`, `PopScope.onPopInvokedWithResult`. If the analyzer complains, send the line.
+### Honest limits
+- Preview is rendered from a 1280 px copy; Save re-renders the full picture (slow on 50 MP photos). Saving a JPEG drops EXIF (location too) because the picture is re-encoded.
+- Not done: straighten (free angle), highlights/shadows, tint, curves, markup (pen/text/arrows), free-hand crop handles, HEIC/GIF editing.
+### Next steps (session 22 view)
+1. Android Build (debug), paste the failing log part if any.
+2. Phone test: open a photo > Edit; every tool; Undo / Redo after slider drags and chips; Hold to compare; close with unsaved edits; Save as copy and Replace; check a big photo; look at the saved picture in another gallery app (rotation, colours).
+3. Then Gallery part 3 (MediaStore index, add to album / move, markup, straighten) or Music v1 - owner decides.
 
 ## Session 21: Gallery v1 (part 1) - code written, NOT compiled
 Owner chose **Gallery v1** (image system) as the next work after reading the repo. Sessions 18-21 are all still uncompiled: run **Android Build (debug)** first.

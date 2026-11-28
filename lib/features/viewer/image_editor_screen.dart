@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 
 import '../../shared/widgets/bottom_safe.dart';
 import '../files/data/file_ops.dart';
+import '../gallery/edit_history.dart';
 
 // ---------------------------------------------------------------- edit model (pure, testable)
 
@@ -30,6 +31,10 @@ class EditParams {
     this.zoom = 1.0,
     this.panX = 0.0,
     this.panY = 0.0,
+    this.exposure = 0.0,
+    this.warmth = 0.0,
+    this.sharpen = 0.0,
+    this.vignette = 0.0,
   });
 
   final int turns; // quarter turns clockwise
@@ -44,6 +49,18 @@ class EditParams {
   final double panX;
   final double panY;
 
+  /// Exposure in stops, -1.5 .. +1.5 (0 = unchanged).
+  final double exposure;
+
+  /// -1 (cooler / blue) .. +1 (warmer / orange).
+  final double warmth;
+
+  /// 0 .. 1
+  final double sharpen;
+
+  /// 0 .. 1 (dark corners)
+  final double vignette;
+
   bool get isIdentity =>
       turns % 4 == 0 &&
       !flipH &&
@@ -53,7 +70,33 @@ class EditParams {
       contrast == 1 &&
       saturation == 1 &&
       crop == 0 &&
-      zoom == 1;
+      zoom == 1 &&
+      exposure == 0 &&
+      warmth == 0 &&
+      sharpen == 0 &&
+      vignette == 0;
+
+  @override
+  bool operator ==(Object other) =>
+      other is EditParams &&
+      other.turns == turns &&
+      other.flipH == flipH &&
+      other.flipV == flipV &&
+      other.filter == filter &&
+      other.brightness == brightness &&
+      other.contrast == contrast &&
+      other.saturation == saturation &&
+      other.crop == crop &&
+      other.zoom == zoom &&
+      other.panX == panX &&
+      other.panY == panY &&
+      other.exposure == exposure &&
+      other.warmth == warmth &&
+      other.sharpen == sharpen &&
+      other.vignette == vignette;
+
+  @override
+  int get hashCode => Object.hash(turns, flipH, flipV, filter, brightness, contrast, saturation, crop, zoom, panX, panY, exposure, warmth, sharpen, vignette);
 
   EditParams copyWith({
     int? turns,
@@ -67,6 +110,10 @@ class EditParams {
     double? zoom,
     double? panX,
     double? panY,
+    double? exposure,
+    double? warmth,
+    double? sharpen,
+    double? vignette,
   }) =>
       EditParams(
         turns: turns ?? this.turns,
@@ -80,7 +127,33 @@ class EditParams {
         zoom: zoom ?? this.zoom,
         panX: panX ?? this.panX,
         panY: panY ?? this.panY,
+        exposure: exposure ?? this.exposure,
+        warmth: warmth ?? this.warmth,
+        sharpen: sharpen ?? this.sharpen,
+        vignette: vignette ?? this.vignette,
       );
+}
+
+/// Exposure (in stops) and warmth in ONE pass with look-up tables. Pure, unit tested.
+/// Works on any decoded picture (converted to 8 bit first). Returns the same image object when nothing changes.
+img.Image applyLight(img.Image im, {double exposure = 0, double warmth = 0}) {
+  if (exposure == 0 && warmth == 0) return im;
+  var work = im;
+  if (work.hasPalette || work.format != img.Format.uint8) {
+    work = work.convert(format: img.Format.uint8, numChannels: work.numChannels < 3 ? 3 : work.numChannels);
+  }
+  final gain = math.pow(2, exposure).toDouble();
+  final shift = warmth * 28;
+  int clamp8(double v) => v < 0 ? 0 : (v > 255 ? 255 : v.round());
+  final rLut = List<int>.generate(256, (i) => clamp8(i * gain + shift));
+  final gLut = List<int>.generate(256, (i) => clamp8(i * gain + shift * 0.15));
+  final bLut = List<int>.generate(256, (i) => clamp8(i * gain - shift));
+  for (final px in work) {
+    px.r = rLut[px.r.toInt()];
+    px.g = gLut[px.g.toInt()];
+    px.b = bLut[px.b.toInt()];
+  }
+  return work;
 }
 
 /// Crop rectangle (x, y, w, h) for an image of [w] x [h]. Pure math, unit tested.
@@ -170,6 +243,13 @@ Uint8List? applyEdits(EditJob job) {
   if (e.brightness != 1 || e.contrast != 1 || e.saturation != 1) {
     im = img.adjustColor(im, brightness: e.brightness, contrast: e.contrast, saturation: e.saturation);
   }
+  im = applyLight(im, exposure: e.exposure, warmth: e.warmth);
+  if (e.sharpen > 0) {
+    im = img.convolution(im, filter: const [0, -1, 0, -1, 5, -1, 0, -1, 0], div: 1, amount: e.sharpen);
+  }
+  if (e.vignette > 0) {
+    im = img.vignette(im, start: 0.35, end: 0.95, amount: e.vignette);
+  }
   final out = job.png ? img.encodePng(im) : img.encodeJpg(im, quality: job.quality);
   return Uint8List.fromList(out);
 }
@@ -189,10 +269,12 @@ class ImageEditorScreen extends StatefulWidget {
 class _ImageEditorScreenState extends State<ImageEditorScreen> {
   Uint8List? _base;
   Uint8List? _preview;
-  EditParams _e = const EditParams();
+  final _h = EditHistory<EditParams>(const EditParams());
+  EditParams get _e => _h.current;
+  bool _compare = false;
   bool _failed = false;
   bool _saving = false;
-  int _tool = 0; // 0 crop, 1 rotate, 2 filters, 3 adjust
+  int _tool = 0; // 0 crop, 1 rotate, 2 filters, 3 light, 4 color, 5 detail
   int _gen = 0;
 
   @override
@@ -218,9 +300,40 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
     }
   }
 
-  void _set(EditParams next, {bool render = true}) {
-    setState(() => _e = next);
-    if (render) _render();
+  /// One undo step (buttons, chips).
+  void _set(EditParams next) {
+    setState(() => _h.commit(next));
+    _render();
+  }
+
+  /// Slider moving: no new undo step (the step was made when the finger went down).
+  void _live(EditParams next) => setState(() => _h.update(next));
+
+  void _undo() {
+    if (!_h.undo()) return;
+    setState(() {});
+    _render();
+  }
+
+  void _redo() {
+    if (!_h.redo()) return;
+    setState(() {});
+    _render();
+  }
+
+  Future<bool> _confirmDiscard() async {
+    if (_e.isIdentity && !_h.canUndo) return true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discard your edits?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep editing')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Discard')),
+        ],
+      ),
+    );
+    return ok == true;
   }
 
   Future<void> _render() async {
@@ -294,18 +407,30 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        final nav = Navigator.of(context);
+        if (await _confirmDiscard()) nav.pop(false);
+      },
+      child: Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
-        leading: IconButton(icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.of(context).pop(false)),
+        leading: IconButton(
+          icon: const Icon(Icons.close_rounded),
+          onPressed: () async {
+            final nav = Navigator.of(context);
+            if (await _confirmDiscard()) nav.pop(false);
+          },
+        ),
         title: const Text('Edit photo'),
         actions: [
-          TextButton(
-            onPressed: _e.isIdentity ? null : () => _set(const EditParams()),
-            child: const Text('Reset'),
-          ),
+          IconButton(tooltip: 'Undo', icon: const Icon(Icons.undo_rounded), onPressed: _h.canUndo ? _undo : null),
+          IconButton(tooltip: 'Redo', icon: const Icon(Icons.redo_rounded), onPressed: _h.canRedo ? _redo : null),
+          IconButton(tooltip: 'Reset all', icon: const Icon(Icons.restart_alt_rounded), onPressed: _e.isIdentity ? null : () => _set(const EditParams())),
           Padding(
             padding: const EdgeInsets.only(right: 8),
             child: FilledButton(
@@ -327,8 +452,45 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
                 Expanded(
                   child: _preview == null
                       ? const Center(child: CircularProgressIndicator())
-                      : Center(
-                          child: Image.memory(_preview!, fit: BoxFit.contain, gaplessPlayback: true),
+                      : GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onLongPressStart: (_) => setState(() => _compare = true),
+                          onLongPressEnd: (_) => setState(() => _compare = false),
+                          onLongPressCancel: () => setState(() => _compare = false),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              Center(child: Image.memory(_compare ? (_base ?? _preview!) : _preview!, fit: BoxFit.contain, gaplessPlayback: true)),
+                              if (_compare)
+                                const Positioned(
+                                  top: 10,
+                                  left: 0,
+                                  right: 0,
+                                  child: Center(child: _CompareLabel()),
+                                ),
+                              Positioned(
+                                right: 12,
+                                bottom: 12,
+                                child: Listener(
+                                  onPointerDown: (_) => setState(() => _compare = true),
+                                  onPointerUp: (_) => setState(() => _compare = false),
+                                  onPointerCancel: (_) => setState(() => _compare = false),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                    decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20), border: Border.all(color: Colors.white24)),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.compare_rounded, size: 18, color: Colors.white),
+                                        SizedBox(width: 6),
+                                        Text('Hold: original', style: TextStyle(color: Colors.white, fontSize: 12)),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                 ),
                 BottomSafe(
@@ -344,7 +506,9 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
                               (Icons.crop_rounded, 'Crop'),
                               (Icons.rotate_90_degrees_cw_rounded, 'Rotate'),
                               (Icons.auto_awesome_rounded, 'Filters'),
-                              (Icons.tune_rounded, 'Adjust'),
+                              (Icons.wb_sunny_outlined, 'Light'),
+                              (Icons.palette_outlined, 'Color'),
+                              (Icons.deblur_rounded, 'Detail'),
                             ].indexed)
                               Expanded(
                                 child: InkWell(
@@ -377,6 +541,7 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
                 ),
               ],
             ),
+      ),
     );
   }
 
@@ -403,10 +568,10 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
                 ],
               ),
             ),
-            _slider('Zoom', _e.zoom, 1, 3, (v) => setState(() => _e = _e.copyWith(zoom: v)), (v) => _render()),
+            _slider('Zoom', _e.zoom, 1, 3, (v) => _live(_e.copyWith(zoom: v)), (v) => _render()),
             if (_e.zoom > 1 || _e.crop != 0) ...[
-              _slider('Move left / right', _e.panX, -1, 1, (v) => setState(() => _e = _e.copyWith(panX: v)), (v) => _render()),
-              _slider('Move up / down', _e.panY, -1, 1, (v) => setState(() => _e = _e.copyWith(panY: v)), (v) => _render()),
+              _slider('Move left / right', _e.panX, -1, 1, (v) => _live(_e.copyWith(panX: v)), (v) => _render()),
+              _slider('Move up / down', _e.panY, -1, 1, (v) => _live(_e.copyWith(panY: v)), (v) => _render()),
             ],
           ],
         );
@@ -445,13 +610,29 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
               ),
           ],
         );
+      case 3:
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          children: [
+            _slider('Exposure', _e.exposure, -1.5, 1.5, (v) => _live(_e.copyWith(exposure: v)), (v) => _render()),
+            _slider('Brightness', _e.brightness, 0.5, 1.5, (v) => _live(_e.copyWith(brightness: v)), (v) => _render()),
+            _slider('Contrast', _e.contrast, 0.5, 1.5, (v) => _live(_e.copyWith(contrast: v)), (v) => _render()),
+          ],
+        );
+      case 4:
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+          children: [
+            _slider('Color', _e.saturation, 0.0, 2.0, (v) => _live(_e.copyWith(saturation: v)), (v) => _render()),
+            _slider('Warmth', _e.warmth, -1, 1, (v) => _live(_e.copyWith(warmth: v)), (v) => _render()),
+          ],
+        );
       default:
         return ListView(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
           children: [
-            _slider('Brightness', _e.brightness, 0.5, 1.5, (v) => setState(() => _e = _e.copyWith(brightness: v)), (v) => _render()),
-            _slider('Contrast', _e.contrast, 0.5, 1.5, (v) => setState(() => _e = _e.copyWith(contrast: v)), (v) => _render()),
-            _slider('Color', _e.saturation, 0.0, 2.0, (v) => setState(() => _e = _e.copyWith(saturation: v)), (v) => _render()),
+            _slider('Sharpen', _e.sharpen, 0, 1, (v) => _live(_e.copyWith(sharpen: v)), (v) => _render()),
+            _slider('Vignette', _e.vignette, 0, 1, (v) => _live(_e.copyWith(vignette: v)), (v) => _render()),
           ],
         );
     }
@@ -461,7 +642,7 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
     return Row(
       children: [
         SizedBox(width: 108, child: Text(label, style: const TextStyle(fontSize: 12.5))),
-        Expanded(child: Slider(value: value.clamp(min, max), min: min, max: max, onChanged: onChanged, onChangeEnd: onEnd)),
+        Expanded(child: Slider(value: value.clamp(min, max), min: min, max: max, onChangeStart: (_) => _h.checkpoint(), onChanged: onChanged, onChangeEnd: onEnd)),
       ],
     );
   }
@@ -483,4 +664,15 @@ class _ImageEditorScreenState extends State<ImageEditorScreen> {
       ),
     );
   }
+}
+
+class _CompareLabel extends StatelessWidget {
+  const _CompareLabel();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(16)),
+        child: const Text('Original', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+      );
 }

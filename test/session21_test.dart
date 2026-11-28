@@ -1,10 +1,13 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:fyleon/features/files/domain/file_item.dart';
 import 'package:fyleon/features/files/domain/file_kind.dart';
+import 'package:fyleon/features/gallery/edit_history.dart';
 import 'package:fyleon/features/gallery/exif_reader.dart';
 import 'package:fyleon/features/gallery/gallery_logic.dart';
+import 'package:fyleon/features/viewer/image_editor_screen.dart';
 
 FileItem photo(String path, DateTime t, {int size = 1000}) =>
     FileItem(path: path, name: path.split('/').last, size: size, modified: t, added: t, kind: FileKind.image);
@@ -158,5 +161,95 @@ void main() {
     expect(out.sublist(0, 2), [0xFF, 0xD8]);
     expect(out.sublist(out.length - 8), [0x00, 0x02, 1, 2, 3, 4, 0xFF, 0xD9]);
     expect(stripJpegMetadata(Uint8List.fromList([1, 2, 3, 4, 5])), isNull);
+  });
+
+  group('editor part 2', () {
+    test('EditHistory: commit, undo, redo', () {
+      final h = EditHistory<int>(0);
+      h.commit(1);
+      h.commit(2);
+      expect(h.current, 2);
+      expect(h.canUndo, isTrue);
+      expect(h.undo(), isTrue);
+      expect(h.current, 1);
+      expect(h.canRedo, isTrue);
+      expect(h.redo(), isTrue);
+      expect(h.current, 2);
+      expect(h.redo(), isFalse);
+      h.undo();
+      h.undo();
+      expect(h.current, 0);
+      expect(h.canUndo, isFalse);
+      expect(h.undo(), isFalse);
+    });
+
+    test('EditHistory: a slider drag is ONE step, a touch without change is skipped', () {
+      final h = EditHistory<int>(0);
+      h.checkpoint();
+      h.update(1);
+      h.update(5);
+      h.update(9);
+      expect(h.current, 9);
+      h.checkpoint(); // touched, not moved
+      expect(h.undo(), isTrue);
+      expect(h.current, 0);
+      expect(h.canUndo, isFalse);
+    });
+
+    test('EditHistory: a new change clears redo, limit keeps memory small', () {
+      final h = EditHistory<int>(0, limit: 3);
+      for (var i = 1; i <= 10; i++) {
+        h.commit(i);
+      }
+      var steps = 0;
+      while (h.undo()) {
+        steps++;
+      }
+      expect(steps, 3);
+      h.redo();
+      h.commit(99);
+      expect(h.canRedo, isFalse);
+    });
+
+    test('EditParams: equality, identity with the new fields', () {
+      expect(const EditParams(), const EditParams());
+      expect(const EditParams(warmth: 0.2) == const EditParams(warmth: 0.3), isFalse);
+      expect(const EditParams(exposure: 0.5).isIdentity, isFalse);
+      expect(const EditParams(sharpen: 0.4).isIdentity, isFalse);
+      expect(const EditParams(vignette: 0.4).isIdentity, isFalse);
+      expect(const EditParams().copyWith(warmth: 0.5).warmth, 0.5);
+    });
+
+    test('applyLight: +1 stop doubles, -1 stop halves, warmth moves red up and blue down', () {
+      img.Image make() {
+        final im = img.Image(width: 2, height: 1);
+        im.setPixelRgb(0, 0, 100, 100, 100);
+        im.setPixelRgb(1, 0, 200, 50, 10);
+        return im;
+      }
+
+      final up = applyLight(make(), exposure: 1);
+      expect([up.getPixel(0, 0).r, up.getPixel(0, 0).g, up.getPixel(0, 0).b], [200, 200, 200]);
+      expect(up.getPixel(1, 0).r, 255);
+      expect(up.getPixel(1, 0).g, 100);
+      final down = applyLight(make(), exposure: -1);
+      expect(down.getPixel(0, 0).r, 50);
+      final warm = applyLight(make(), warmth: 1);
+      expect(warm.getPixel(0, 0).r, greaterThan(100));
+      expect(warm.getPixel(0, 0).b, lessThan(100));
+      final same = make();
+      expect(identical(applyLight(same), same), isTrue);
+    });
+
+    test('applyEdits runs the new steps and keeps the size', () {
+      final im = img.Image(width: 40, height: 30);
+      img.fill(im, color: img.ColorRgb8(120, 130, 140));
+      final src = Uint8List.fromList(img.encodePng(im));
+      final out = applyEdits(EditJob(bytes: src, path: '', params: const EditParams(exposure: 0.5, warmth: 0.4, sharpen: 0.5, vignette: 0.5), png: true));
+      expect(out, isNotNull);
+      final back = img.decodePng(out!)!;
+      expect(back.width, 40);
+      expect(back.height, 30);
+    });
   });
 }
