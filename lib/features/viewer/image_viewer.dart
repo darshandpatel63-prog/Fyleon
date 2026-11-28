@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/utils/format.dart';
 import '../../shared/widgets/animations.dart';
 import '../files/domain/file_item.dart';
+import '../gallery/photo_info_sheet.dart';
 import 'file_neighbors.dart';
 import 'image_editor_screen.dart';
 import 'viewer_chrome.dart';
@@ -15,26 +16,37 @@ import 'viewer_prefs.dart';
 /// pinch or double-tap to zoom, tap once to hide / show the bars.
 /// Top bar + bottom pill are chosen by the owner in Settings > Viewer toolbar.
 class ImageViewerScreen extends ConsumerStatefulWidget {
-  const ImageViewerScreen({super.key, required this.item});
+  const ImageViewerScreen({super.key, required this.item, this.items});
 
   final FileItem item;
+
+  /// When the pictures come from the Gallery (timeline / album) the viewer swipes through THIS list
+  /// instead of the folder of [item].
+  final List<FileItem>? items;
 
   @override
   ConsumerState<ImageViewerScreen> createState() => _ImageViewerScreenState();
 }
 
 class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen> {
-  late List<FileItem> _items = [widget.item];
-  late PageController _pc = PageController();
-  int _index = 0;
+  late List<FileItem> _items = widget.items ?? [widget.item];
+  late int _index = _startIndex();
+  late PageController _pc = PageController(initialPage: _index);
   bool _chrome = true;
   bool _zoomed = false;
   int _rev = 0;
 
+  int _startIndex() {
+    final i = (widget.items ?? const <FileItem>[]).indexWhere((f) => f.path == widget.item.path);
+    return i < 0 ? 0 : i;
+  }
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _loadSiblings(widget.item.path));
+    if (widget.items == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadSiblings(widget.item.path));
+    }
   }
 
   @override
@@ -63,7 +75,7 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen> {
     if (saved == true && mounted) {
       await FileImage(File(cur.path)).evict();
       setState(() => _rev++);
-      await _loadSiblings(cur.path);
+      if (widget.items == null) await _loadSiblings(cur.path);
     }
   }
 
@@ -73,7 +85,7 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen> {
     final topPad = MediaQuery.paddingOf(context).top;
     final bottomPad = MediaQuery.viewPaddingOf(context).bottom;
     // "previous / next file" is not needed here: the owner swipes instead
-    const hide = {ViewerAction.neighbors};
+    const hide = {ViewerAction.neighbors, ViewerAction.info};
 
     return Scaffold(
       backgroundColor: Colors.black,
@@ -130,6 +142,7 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen> {
                             ],
                           ),
                         ),
+                        IconButton(color: Colors.white, tooltip: 'Details', icon: const Icon(Icons.info_outline_rounded), onPressed: () => showPhotoInfo(context, cur)),
                         ViewerActions(item: cur, color: Colors.white, hide: hide, onEdit: _edit),
                       ],
                     ),

@@ -1,6 +1,6 @@
 # HANDOVER (read this first in every new chat)
 
-Last updated: 2026-11-27, end of session 20 (GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
+Last updated: 2026-11-28, end of session 21 (Gallery v1 part 1: timeline, albums, EXIF info, clean share; 20 = GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
 
 ## Rules for the next session
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
@@ -212,6 +212,27 @@ Done:
 - Tests: `test/session8_test.dart` (toolbar layout, crop math, rotate/crop with the image package, apps filter, Dash helpers, loopback
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
+
+## Session 21: Gallery v1 (part 1) - code written, NOT compiled
+Owner chose **Gallery v1** (image system) as the next work after reading the repo. Sessions 18-21 are all still uncompiled: run **Android Build (debug)** first.
+Built on the existing storage scan (`storageScanProvider`, images category), so no new native code and no new packages.
+### What is new (files, all in `lib/features/gallery/`)
+- `gallery_logic.dart` (pure, tested): group by day / month / year (Today, Yesterday, "Fri, 20 Nov"), albums = device folders (Camera first, Screenshots second), chips: All, Albums, Favorites, Screenshots, Camera, GIFs.
+- `gallery_prefs.dart`: remembers group mode + pictures per row (2-6; +2 on wide screens).
+- `gallery_screen.dart`: timeline grid (thumbnails decoded at tile size, low filter quality), group headers with count, pull to refresh, long-press multi-select (select group header / select all), heart + GIF badges, Albums grid -> album screen (same screen with `albumPath`), one banner. Selection bar: Favorite, Share, **Share without location**, Dash, Move to Trash (confirm, 30 days).
+- `exif_reader.dart` (pure, tested): camera, lens, date taken, aperture / shutter / ISO / focal length, picture size, orientation, GPS, altitude from the first 256 KB of a JPEG. `stripJpegMetadata` removes EXIF + XMP blocks WITHOUT recompressing; if EXIF orientation is not 1 the copy is re-encoded once (quality 95) with the rotation applied. `makePrivacyCopy` writes it to the temp folder (`fyleon_share_clean`). Non-JPEG files are shared as they are (the app tells the owner).
+- `photo_info_sheet.dart`: details sheet (file + EXIF, copy coordinates, hint about location in the picture).
+- Changed: `image_viewer.dart` (new optional `items` = swipe through the gallery list instead of the folder; new Info button -> the sheet above), `files_home.dart` (Images tile opens the Gallery; other categories unchanged).
+- Tests: `test/session21_test.dart` (grouping, titles, detection, albums, filters, EXIF fixture with GPS, strip). The EXIF fixture and the parser maths were cross-checked with a Python port.
+### Honest limits
+- Time on the timeline = file modified time (EXIF date is shown in the sheet only). Pictures copied from elsewhere may sit under the copy date.
+- HEIC/AVIF show only if the phone can decode them; EXIF is read for JPEG only. RAW, TIFF multipage, SVG special handling: not yet.
+- The list comes from the one-time storage scan (needs All files access); there is no live MediaStore index yet, so new photos need pull-to-refresh.
+- NOT done from FULL_FEATURE_PLAN 5.4: editor extensions (undo/redo, before/after, exposure/highlights/warmth...), markup tools, add-to-album, batch tools, duplicate finder, map view, private album encryption, animated GIF/WebP play/pause control in the viewer (Flutter plays GIF by default).
+### Next steps (session 21 view)
+1. Android Build (debug) with this ZIP; paste the failing part of the log (risks: `SliverChildBuilderDelegate` args, record pattern in `_empty`, `PopScope.onPopInvokedWithResult` needs a recent Flutter (ok on 3.47), `img.bakeOrientation`).
+2. Phone test: Files > Images opens the Gallery; chips; group by day/month/year; 2-6 per row; open a picture and swipe in timeline order; Details sheet on a camera JPEG (camera + GPS) and on a PNG; long-press select, favorite, share, **share without location** (open the shared copy: no GPS in a gallery app, same rotation), Dash, Trash + restore; Albums tab and an album; scroll speed with 5000+ photos (thumbnail memory).
+3. Gallery v1 part 2 (owner decides): editor extensions (undo/redo, before/after compare, exposure, warmth), MediaStore index for instant refresh, add-to-album / move, then Music v1.
 
 ## Session 20: GPS Camera, DD Tech Labs Hub credit, legal links, first-start agreement, Permissions page - code written, NOT compiled
 Owner asked (Gujlish): (1) add the "Fyleon GPS Camera" feature from `fyleon-gps-camera-feature.md`, tile in the empty 8th slot right of "Apps" in Files > Categories;

@@ -140,3 +140,10 @@ macOS Finder, Linux file managers. Own UI and names; nothing copied.)
 - [x] Settings > Permissions: every permission, why, and an on/off switch
 - [ ] GPS Camera: HDR / night mode, true-north compass, iOS + desktop
 
+
+
+## Gallery (session 21, code written, not yet device-tested)
+- Files > Images opens the Gallery: timeline grouped by day / month / year, chips All / Albums / Favorites / Screenshots / Camera / GIFs, 2-6 pictures per row.
+- Albums = device folders (Camera first). Multi-select: favorite, share, share without location (clean JPEG copy), Dash, Trash.
+- Picture viewer: swipes in gallery order; Details sheet with camera, lens, settings, date taken, size and location (EXIF, JPEG).
+- Planned (part 2): editor undo/redo + before/after, exposure/warmth, MediaStore index, add to album, markup, duplicates, map view.

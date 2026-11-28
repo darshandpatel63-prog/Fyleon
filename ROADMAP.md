@@ -37,6 +37,9 @@ Fyleon is not only a viewer. It is **a complete file manager + file creator + co
 - [x] Session 18: formats F0 (catalog, magic, Inspector for every file) + 18 new R2 viewers + Supported formats screen - code written, to be compiled
 - [x] Session 19: Formats F1-F2 (Format Packs page, signed downloads, catalog-extra data pack, build/sign workflows) - code written
 - [x] Session 20: GPS Camera (stamped photos, widget, shortcut), splash credit, website links, first-start agreement, Permissions page - code written, to be compiled
+- [x] Session 21: Gallery v1 part 1 (timeline, albums, favorites/screenshots/camera/GIF chips, EXIF details, share without location) - code written, to be compiled
+- [ ] Gallery v1 part 2: editor undo/redo + compare, MediaStore index, add to album
+- [ ] Music v1 (library, playlists, mini player, lyrics, equalizer)
 - [ ] Formats F3-F6: WASM runtime + W packs (SQLite, 7z/RAR, RAW, MOBI, legacy Office, DWG...)
 - [ ] Dash phase 2: Nearby Connections (Bluetooth + Wi-Fi Direct), encryption, resume
 - [ ] Real AdMob ids, privacy policy, Play listing

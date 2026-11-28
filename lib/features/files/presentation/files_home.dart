@@ -16,6 +16,7 @@ import '../domain/file_category.dart';
 import '../domain/file_item.dart';
 import '../domain/file_kind.dart';
 import '../../apps/apps_screen.dart';
+import '../../gallery/gallery_screen.dart';
 import '../../video/video_library_screen.dart';
 import '../../dash/dash_screens.dart';
 import '../../gpscamera/gps_camera_screen.dart';
@@ -108,7 +109,11 @@ class FilesHome extends ConsumerWidget {
                 title: c.label,
                 subtitle: sizeText(c),
                 heroTag: 'cat-${c.name}',
-                onTap: () => Navigator.of(context).push(fadeSlideRoute(c == FileCategory.videos ? const VideoLibraryScreen() : CategoryScreen(category: c))),
+                onTap: () => Navigator.of(context).push(fadeSlideRoute(switch (c) {
+                  FileCategory.videos => const VideoLibraryScreen(),
+                  FileCategory.images => const GalleryScreen(),
+                  _ => CategoryScreen(category: c),
+                })),
               ),
             _BigCard(
               index: tileIndex++,

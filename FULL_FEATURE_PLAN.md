@@ -404,7 +404,7 @@ Time is not promised. Each step ends with: code -> CI build (debug) -> phone tes
 ### Next work order (requested by the owner)
 1. (Docs, now) Put `FORMATS_BLUEPRINT.md` and `FULL_FEATURE_PLAN.md` in the repo root; merge the format plan into the blueprint.
 2. ~~Video player v1~~ code written (session 11); phone test pending.
-3. **Gallery v1** from 5.4 (timeline, albums, metadata sheet, editor extensions with undo/redo + compare).
+3. **Gallery v1** from 5.4: part 1 (timeline, albums, metadata sheet, clean share) code written in session 21; part 2 (editor extensions with undo/redo + compare, MediaStore index) next.
 4. Then P1 (identify engine + Format Packs page) and Music v1.
 
 ---
