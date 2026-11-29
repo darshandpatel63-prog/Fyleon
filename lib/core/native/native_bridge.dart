@@ -111,6 +111,64 @@ class MediaTrackInfo {
   }
 }
 
+/// Tags and technical facts of one audio file (Session 25). Every value is null when the file does not say it.
+class AudioTags {
+  const AudioTags({
+    this.title,
+    this.artist,
+    this.album,
+    this.albumArtist,
+    this.genre,
+    this.year,
+    this.track,
+    this.durationMs = 0,
+    this.bitrate = 0,
+    this.sampleRate,
+    this.channels,
+    this.mime,
+    this.codec,
+    this.hasArt = false,
+  });
+
+  final String? title;
+  final String? artist;
+  final String? album;
+  final String? albumArtist;
+  final String? genre;
+  final String? year;
+  final String? track;
+  final int durationMs;
+  final int bitrate;
+  final int? sampleRate;
+  final int? channels;
+  final String? mime;
+  final String? codec;
+  final bool hasArt;
+
+  Duration get duration => Duration(milliseconds: durationMs);
+
+  static AudioTags fromMap(Map<Object?, Object?> m) {
+    String? s(Object? v) => v is String && v.trim().isNotEmpty ? v.trim() : null;
+    int? n(Object? v) => v is num && v > 0 ? v.toInt() : null;
+    return AudioTags(
+      title: s(m['title']),
+      artist: s(m['artist']),
+      album: s(m['album']),
+      albumArtist: s(m['albumArtist']),
+      genre: s(m['genre']),
+      year: s(m['year']),
+      track: s(m['track']),
+      durationMs: n(m['durationMs']) ?? 0,
+      bitrate: n(m['bitrate']) ?? 0,
+      sampleRate: n(m['sampleRate']),
+      channels: n(m['channels']),
+      mime: s(m['mime']),
+      codec: s(m['codec']),
+      hasArt: m['hasArt'] == true,
+    );
+  }
+}
+
 /// Container details of a video file (from MediaMetadataRetriever + MediaExtractor).
 class VideoInfo {
   const VideoInfo({this.durationMs = 0, this.width = 0, this.height = 0, this.rotation = 0, this.bitrate = 0, this.mime, this.fps, this.tracks = const []});
@@ -282,6 +340,10 @@ class NativeBridge {
 
   /// Asks the launcher to add the GPS Camera widget to the home screen (Android 8+, launcher must support it).
   Future<bool> pinGpsWidget() => _bool('pinGpsWidget');
+
+  /// Session 25: asks the launcher to add one widget to the home screen: 'video', 'gallery', 'music', 'recorder' or 'gps_camera'.
+  /// false = this launcher / Android version cannot do it (the user then adds it by long-pressing the home screen).
+  Future<bool> pinWidget(String name) => _bool('pinWidget', {'name': name});
 
   final _pipControl = StreamController<String>.broadcast();
 
@@ -509,6 +571,27 @@ class NativeBridge {
     try {
       final r = await _channel.invokeMethod<Map<Object?, Object?>>('videoInfo', {'path': path});
       return r == null ? null : VideoInfo.fromMap(r);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Session 25: title / artist / album and technical facts of an audio file (MediaMetadataRetriever + MediaExtractor).
+  Future<AudioTags?> audioInfo(String path) async {
+    if (!isAndroid) return null;
+    try {
+      final r = await _channel.invokeMethod<Map<Object?, Object?>>('audioInfo', {'path': path});
+      return r == null ? null : AudioTags.fromMap(r);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Session 25: JPEG bytes of the cover picture inside an audio file (at most [maxSize] px), or null when it has none.
+  Future<Uint8List?> audioArt(String path, {int maxSize = 600}) async {
+    if (!isAndroid) return null;
+    try {
+      return await _channel.invokeMethod<Uint8List>('audioArt', {'path': path, 'maxSize': maxSize});
     } catch (_) {
       return null;
     }

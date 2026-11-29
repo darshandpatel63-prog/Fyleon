@@ -39,6 +39,8 @@ dependencies:
   geolocator: ">=13.0.0 <15.0.0" # GPS position
   geocoding: ">=3.0.0 <5.0.0" # coordinates -> address (the phone's own geocoder)
   sensors_plus: ">=6.0.0 <8.0.0" # compass + level
+  # Session 25: Voice Recorder
+  record: ">=5.1.2 <7.0.0" # microphone recording (MediaRecorder / AudioRecord on Android)
 
 dev_dependencies:
   flutter_test:

@@ -162,3 +162,11 @@ macOS Finder, Linux file managers. Own UI and names; nothing copied.)
 - Native ads between photo blocks and in Albums / Places, interstitial after closing the viewer (normal rule), banner at the bottom.
 - Viewer: Move to Trash (top bar + bottom button).
 - View menu: Use date taken (EXIF). Chip: Places (grouped by GPS, place names from the phone's geocoder).
+
+
+## Music, Voice Recorder and home-screen widgets (session 25, code written, not yet device-tested)
+- Files > Audio opens the Music library: tabs All / Folders / Recent / Favorites, search, 8 sort options, groups Today / Yesterday / exact date with the time ("Date unavailable" is never invented), multi-select (favorite, share, Trash), mini player, banner + small native ads.
+- Music player: cover art (own cover or Fyleon default art, never blank), centred [10 s back] [Play/Pause] [10 s forward], speed, shuffle / previous / next / repeat, sleep timer, details sheet (tags, bitrate, sample rate, codec, dates and where each date comes from), queue = songs of the folder. Keeps playing after the screen is closed.
+- Voice Recorder v1: record / pause / resume / stop / discard, level meter, 4 quality profiles (only what the phone supports), recordings list with the real recording time, saved in Recordings/Fyleon. Pauses when the app is left (service + notification later).
+- Home widgets (Android): Videos, Gallery, Music, Voice Recorder, plus the GPS Camera widget. Each shows the Fyleon logo; one tap opens that feature directly. Files > Home widgets has an Add button for each.
+- Planned (see MUSIC_PLAN.md): equalizer + presets, audio editor (trim / merge / mix / convert), recorder service, offline voice enhancement, spatial sound, export screens with ads.

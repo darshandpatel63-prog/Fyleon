@@ -42,7 +42,8 @@ Fyleon is not only a viewer. It is **a complete file manager + file creator + co
 - [x] Session 23: Gallery part 3 (search, jump to date, albums copy/move, rename, collage, batch resize/convert, duplicates, markup, straighten/highlights/shadows/tint, slideshow, clean share) + fix of build #64 - code written, to be compiled
 - [x] Session 24: Gallery finish = native + interstitial ads, Trash in viewer, date taken (EXIF), Places - code written, to be compiled
 - [ ] Gallery later (only if the owner asks): MediaStore index, Set as wallpaper, Safe-folder encryption, free crop, curves
-- [ ] Music v1 (library, playlists, mini player, lyrics, equalizer)
+- [x] Session 25: Music v1 (library, dates, player, mini player), Voice Recorder v1, 4 home-screen widgets (Videos, Gallery, Music, Voice Recorder) - code written, to be compiled
+- [ ] Music next phases (M0 capability contract, M2 engine, M3 equalizer, M4 editor, M5b recorder service, M6 enhancement, M7 spatial, M8 ads): see MUSIC_PLAN.md
 - [ ] Formats F3-F6: WASM runtime + W packs (SQLite, 7z/RAR, RAW, MOBI, legacy Office, DWG...)
 - [ ] Dash phase 2: Nearby Connections (Bluetooth + Wi-Fi Direct), encryption, resume
 - [ ] Real AdMob ids, privacy policy, Play listing

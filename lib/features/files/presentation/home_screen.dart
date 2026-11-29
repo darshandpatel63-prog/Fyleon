@@ -10,7 +10,12 @@ import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/animations.dart';
 import '../../../shared/widgets/floating_dock.dart';
 import '../../ads/banner_ad_widget.dart';
+import '../../gallery/gallery_screen.dart';
 import '../../gpscamera/gps_camera_screen.dart';
+import '../../music/music_library_screen.dart';
+import '../../recorder/recorder_screen.dart';
+import '../../video/video_library_screen.dart';
+import '../../widgets/widget_routes.dart';
 import '../../settings/settings_screen.dart';
 import '../application/browse_controller.dart';
 import '../application/collections_providers.dart';
@@ -71,11 +76,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
     if (state == AppLifecycleState.resumed) _checkIncoming();
   }
 
-  /// The home-screen widget or the app shortcut asked for a screen (only 'gps_camera' exists). Opens the camera directly.
+  /// The home-screen widget or the app shortcut asked for a screen: GPS Camera, Videos, Gallery, Music or Voice Recorder.
+  /// Opens that feature directly (the home screen stays underneath, so Back returns to Fyleon).
   Future<void> _checkRoute() async {
-    final route = await NativeBridge.instance.takeRoute();
-    if (route != 'gps_camera' || !mounted || GpsCameraScreen.isOpen) return;
-    await Navigator.of(context).push(fadeSlideRoute(const GpsCameraScreen()));
+    final route = widgetRouteFromName(await NativeBridge.instance.takeRoute());
+    if (route == null || !mounted) return;
+    final Widget page;
+    switch (route) {
+      case WidgetRoute.gpsCamera:
+        if (GpsCameraScreen.isOpen) return;
+        page = const GpsCameraScreen();
+      case WidgetRoute.video:
+        page = const VideoLibraryScreen();
+      case WidgetRoute.gallery:
+        page = const GalleryScreen();
+      case WidgetRoute.music:
+        page = const MusicLibraryScreen();
+      case WidgetRoute.recorder:
+        page = const RecorderScreen();
+    }
+    await Navigator.of(context).push(fadeSlideRoute(page));
   }
 
   /// Files sent to Fyleon from "Open with", "Share" or "Send to" in other apps.

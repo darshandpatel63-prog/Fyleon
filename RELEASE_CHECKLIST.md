@@ -54,3 +54,10 @@ set it to true, run "Android Smoke Test"; if the app starts, keep it (smaller, o
 
 ## E. Other platforms (later)
 iOS/macOS: Apple Developer account, macOS runner, signing certs/profiles. Windows: MSIX or installer on `windows-latest`. Linux: AppImage/deb/snap.
+
+
+## Session 25 additions (Music, Voice Recorder, widgets)
+- [ ] Play Console: declare `RECORD_AUDIO` (voice recorder, user-initiated, foreground only in v1). Data safety: audio recordings stay on the device and are not collected or shared; check the website privacy / permissions pages mention the microphone.
+- [ ] When the recorder service arrives (M5b): declare the microphone foreground-service type and the use case in the Play Console.
+- [ ] Store listing screenshots: Music library, Music player, Voice Recorder, Home widgets screen, the four widgets on a home screen.
+- [ ] Check on a real phone: widgets show the Fyleon logo on dark and light wallpapers; tap opens the feature when Fyleon is closed; GPS Camera widget still works.

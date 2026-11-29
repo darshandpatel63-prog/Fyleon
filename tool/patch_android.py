@@ -451,6 +451,70 @@ def patch_gps_camera():
     print(f"gps camera ok (permissions, widget, shortcut, {count} resource files)")
 
 
+# ---------------------------------------------------------------- Session 25: Videos / Gallery / Music / Voice Recorder widgets
+WIDGETS_TEMPLATES = ROOT / "tool/templates/widgets"
+WIDGET_NAMES = ("video", "gallery", "music", "recorder")
+WIDGET_CLASSES = {"video": "VideoWidget", "gallery": "GalleryWidget", "music": "MusicWidget", "recorder": "RecorderWidget"}
+
+
+def widgets_receiver_xml():
+    parts = ["\n        <!-- fyleon-widgets-v1: four home-screen widgets, one tap opens that feature (nothing runs in the background) -->"]
+    for n in WIDGET_NAMES:
+        parts.append(
+            f"""
+        <receiver
+            android:name=".{WIDGET_CLASSES[n]}"
+            android:exported="true"
+            android:label="@string/fyleon_widget_{n}_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/fyleon_widget_{n}_info"/>
+        </receiver>"""
+        )
+    parts.append("\n    ")
+    return "".join(parts)
+
+
+def patch_widgets():
+    """Session 25: the four new widgets (Videos, Gallery, Music, Voice Recorder), the microphone permission for the recorder.
+    The GPS Camera widget is NOT touched. Safe to run again and again."""
+    text = MANIFEST.read_text("utf-8")
+    text = set_permission(text, "RECORD_AUDIO", True)
+    # a phone without a microphone must still be able to install Fyleon
+    feat = "android.hardware.microphone"
+    text = re.sub(r'[ \t]*<uses-feature\b[^>]*android:name="' + re.escape(feat) + r'"[^>]*/>[ \t]*\n?', "", text)
+    line = f'\n    <uses-feature android:name="{feat}" android:required="false"/>'
+    text = re.sub(r"(<manifest\b[^>]*>)", lambda m: m.group(1) + line, text, count=1)
+    if "fyleon-widgets-v1" not in text:
+        end = text.rfind("</application>")
+        if end != -1:
+            text = text[:end] + widgets_receiver_xml() + text[end:]
+        else:
+            print("WARNING: </application> not found, widget receivers skipped")
+    MANIFEST.write_text(text, "utf-8")
+
+    kotlin_root = ROOT / "android/app/src/main/kotlin"
+    mains = list(kotlin_root.rglob("MainActivity.kt")) if kotlin_root.exists() else []
+    src = (WIDGETS_TEMPLATES / "FyleonShortcutWidgets.kt").read_text("utf-8")
+    dests = [m.parent / "FyleonShortcutWidgets.kt" for m in mains] or [kotlin_root / "com/fyleon/app/FyleonShortcutWidgets.kt"]
+    for d in dests:
+        d.parent.mkdir(parents=True, exist_ok=True)
+        d.write_text(src, "utf-8")
+
+    res_dst = ROOT / "android/app/src/main/res"
+    count = 0
+    for f in sorted((WIDGETS_TEMPLATES / "res").rglob("*")):
+        if f.is_file():
+            out = res_dst / f.relative_to(WIDGETS_TEMPLATES / "res")
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(f.read_bytes())
+            count += 1
+    print(f"widgets ok (4 widgets, microphone permission, {count} resource files)")
+
+
 MEDIA3_VERSION = "1.5.1"
 
 
@@ -499,4 +563,5 @@ if __name__ == "__main__":
     patch_installer()
     patch_extras(_cfg)
     patch_gps_camera()
+    patch_widgets()
     patch_media3()

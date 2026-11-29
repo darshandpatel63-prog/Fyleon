@@ -1,0 +1,518 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:ui' show FontFeature;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:record/record.dart';
+
+import '../../core/native/native_bridge.dart';
+import '../../core/remote/remote_settings.dart';
+import '../../core/storage/prefs.dart';
+import '../../core/utils/format.dart';
+import '../../core/utils/platform_utils.dart';
+import '../../shared/widgets/animations.dart';
+import '../../shared/widgets/bottom_safe.dart';
+import '../ads/banner_ad_widget.dart';
+import '../files/application/browse_controller.dart';
+import '../files/application/collections_providers.dart';
+import '../files/domain/file_item.dart';
+import '../music/music_logic.dart';
+import '../music/music_player_screen.dart';
+import '../music/music_prefs.dart';
+import '../viewer/audio_engine.dart';
+import 'recorder_logic.dart';
+
+/// Session 25: Voice Recorder v1 (the home-screen widget opens this screen).
+/// Honest scope of v1:
+/// - recording works while Fyleon is open on the screen. When the app is left it PAUSES by itself (a recording service with an
+///   ongoing notification comes in the recorder phase). Android shows its own microphone indicator; Fyleon never hides it.
+/// - nothing is uploaded; files stay on this phone in Recordings/Fyleon (or the app folder when Android does not allow that).
+/// - a recording is written to a hidden working file and renamed when stopped, so a crash never leaves a broken file in the list.
+class RecorderScreen extends ConsumerStatefulWidget {
+  const RecorderScreen({super.key});
+
+  @override
+  ConsumerState<RecorderScreen> createState() => _RecorderScreenState();
+}
+
+enum _Rec { idle, recording, paused }
+
+class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBindingObserver {
+  static const _profileKey = 'recorder_profile_v1';
+
+  final AudioRecorder _rec = AudioRecorder();
+  _Rec _state = _Rec.idle;
+  RecordProfile _profile = recordProfiles[1];
+  final Set<String> _supported = {};
+  Timer? _tick;
+  StreamSubscription<Amplitude>? _ampSub;
+  final Stopwatch _clock = Stopwatch();
+  List<double> _levels = const [];
+  String? _workingPath;
+  String? _error;
+  String? _note;
+  List<FileItem> _files = const [];
+  bool _loadingFiles = true;
+  Future<void> _savingOnExit = Future<void>.value();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _profile = profileById(ref.read(sharedPrefsProvider).getString(_profileKey));
+    _checkEncoders();
+    _loadFiles();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _tick?.cancel();
+    _ampSub?.cancel();
+    if (_state != _Rec.idle) {
+      // leaving the screen while recording: keep what was recorded (stop + rename), never lose it
+      _savingOnExit = _finish(silent: true);
+    }
+    NativeBridge.instance.keepScreenOn(false);
+    if (_state != _Rec.idle) {
+      // dispose the recorder only after the recording was stopped and saved
+      unawaited(_savingOnExit.whenComplete(_rec.dispose));
+    } else {
+      _rec.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    // v1 has no recording service: the app must not pretend to record in the background
+    if ((s == AppLifecycleState.paused || s == AppLifecycleState.hidden) && _state == _Rec.recording) {
+      _pause(auto: true);
+    }
+  }
+
+  Future<void> _checkEncoders() async {
+    // only profiles this phone can really record are offered (blueprint 6.5.2)
+    for (final fmt in {'aac': AudioEncoder.aacLc, 'wav': AudioEncoder.wav}.entries) {
+      try {
+        if (await _rec.isEncoderSupported(fmt.value)) _supported.add(fmt.key);
+      } catch (_) {}
+    }
+    if (_supported.isEmpty) _supported.add('aac'); // let the real start() report a clear error
+    if (!_supported.contains(_profile.format)) _profile = recordProfiles.firstWhere((x) => _supported.contains(x.format));
+    if (mounted) setState(() {});
+  }
+
+  // ------------------------------------------------------------------ storage
+
+  Future<Directory> _recordingsDir() async {
+    if (isAndroid) {
+      try {
+        final roots = storageRoots();
+        if (roots.isNotEmpty) {
+          final internal = roots.firstWhere((r) => r.label.startsWith('Internal') || r.label == 'Home', orElse: () => roots.first);
+          final d = Directory(p.join(internal.path, 'Recordings', 'Fyleon'));
+          await d.create(recursive: true);
+          final probe = File(p.join(d.path, '.write_test'));
+          await probe.writeAsString('x');
+          await probe.delete();
+          return d;
+        }
+      } catch (_) {}
+    }
+    final base = await getApplicationDocumentsDirectory();
+    final d = Directory(p.join(base.path, 'Recordings'));
+    await d.create(recursive: true);
+    return d;
+  }
+
+  Future<void> _loadFiles() async {
+    try {
+      final d = await _recordingsDir();
+      final out = <FileItem>[];
+      await for (final e in d.list(followLinks: false)) {
+        if (e is! File) continue;
+        final name = p.basename(e.path);
+        if (name.startsWith('.')) continue;
+        final it = FileItem.tryFromPath(e.path);
+        if (it != null && (it.ext == 'm4a' || it.ext == 'wav')) out.add(it);
+      }
+      final stats = ref.read(musicStatsProvider);
+      DateTime when(FileItem f) => addedTimeOf(f, stats.of(f.path), DateTime.now()).time ?? f.modified;
+      out.sort((a, b) => when(b).compareTo(when(a)));
+      if (mounted) setState(() {
+        _files = out;
+        _loadingFiles = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingFiles = false);
+    }
+  }
+
+  // ------------------------------------------------------------------ recording
+
+  Future<void> _start() async {
+    setState(() {
+      _error = null;
+      _note = null;
+    });
+    final status = await Permission.microphone.request();
+    if (!status.isGranted) {
+      if (!mounted) return;
+      setState(() => _error = status.isPermanentlyDenied
+          ? 'The microphone is switched off for Fyleon. Turn it on in Android Settings > Apps > Fyleon > Permissions.'
+          : 'Fyleon needs the microphone to record your voice. Nothing is recorded without your tap.');
+      return;
+    }
+    try {
+      final dir = await _recordingsDir();
+      final now = DateTime.now();
+      final path = p.join(dir.path, workingFileName(now, _profile.extension));
+      final config = RecordConfig(
+        encoder: _profile.format == 'wav' ? AudioEncoder.wav : AudioEncoder.aacLc,
+        sampleRate: _profile.sampleRate,
+        numChannels: _profile.channels,
+        bitRate: _profile.bitRate == 0 ? 128000 : _profile.bitRate,
+      );
+      // the music must not keep playing into the recording
+      await AudioEngine.instance.player.pause();
+      await _rec.start(config, path: path);
+      _workingPath = path;
+      _clock
+        ..reset()
+        ..start();
+      _levels = const [];
+      _ampSub?.cancel();
+      _ampSub = _rec.onAmplitudeChanged(const Duration(milliseconds: 120)).listen((a) {
+        if (mounted && _state == _Rec.recording) setState(() => _levels = pushLevel(_levels, levelFromDb(a.current)));
+      });
+      _tick?.cancel();
+      _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
+        if (mounted && _state == _Rec.recording) setState(() {});
+      });
+      NativeBridge.instance.keepScreenOn(true);
+      if (mounted) setState(() => _state = _Rec.recording);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Recording could not start on this phone.\n$e');
+    }
+  }
+
+  Future<void> _pause({bool auto = false}) async {
+    try {
+      await _rec.pause();
+      _clock.stop();
+      if (mounted) {
+        setState(() {
+          _state = _Rec.paused;
+          if (auto) _note = 'Paused because Fyleon was left. Come back and tap Resume.';
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _resume() async {
+    try {
+      await _rec.resume();
+      _clock.start();
+      if (mounted) {
+        setState(() {
+          _state = _Rec.recording;
+          _note = null;
+        });
+      }
+    } catch (_) {}
+  }
+
+  /// Stops, renames the working file to its real name and remembers the real recording time.
+  Future<void> _finish({bool silent = false}) async {
+    _tick?.cancel();
+    _ampSub?.cancel();
+    _clock.stop();
+    final started = _clock.elapsed;
+    String? out;
+    try {
+      out = await _rec.stop() ?? _workingPath;
+    } catch (_) {
+      out = _workingPath;
+    }
+    _state = _Rec.idle;
+    NativeBridge.instance.keepScreenOn(false);
+    String? finalPath;
+    if (out != null && File(out).existsSync() && File(out).lengthSync() > 0) {
+      try {
+        final dir = File(out).parent.path;
+        var target = p.join(dir, recordingFileName(DateTime.now(), _profile.extension));
+        var n = 1;
+        while (File(target).existsSync()) {
+          target = p.join(dir, recordingFileName(DateTime.now(), _profile.extension).replaceFirst('.${_profile.extension}', ' ($n).${_profile.extension}'));
+          n++;
+        }
+        await File(out).rename(target);
+        finalPath = target;
+      } catch (_) {
+        finalPath = out;
+      }
+      // the real time of the recording (the screen may already be closing: never let this break the saved file)
+      try {
+        await ref.read(musicStatsProvider.notifier).stamp(finalPath, TimeSource.fyleonRecording);
+      } catch (_) {}
+      try {
+        await NativeBridge.instance.scanFiles([finalPath]);
+      } catch (_) {}
+    } else if (out != null) {
+      try {
+        File(out).deleteSync();
+      } catch (_) {}
+    }
+    _workingPath = null;
+    if (!mounted) return;
+    if (!silent) {
+      setState(() {
+        _levels = const [];
+        _note = finalPath == null ? 'Nothing was recorded.' : 'Saved: ${p.basename(finalPath)} (${recordClock(started)})';
+      });
+    }
+    await _loadFiles();
+    ref.invalidate(storageScanProvider);
+  }
+
+  Future<void> _discard() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discard this recording?'),
+        content: const Text('What was recorded so far will be deleted.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep recording')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Discard')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    _tick?.cancel();
+    _ampSub?.cancel();
+    _clock.stop();
+    try {
+      await _rec.cancel();
+    } catch (_) {}
+    NativeBridge.instance.keepScreenOn(false);
+    if (mounted) {
+      setState(() {
+        _state = _Rec.idle;
+        _levels = const [];
+        _note = 'Recording discarded.';
+      });
+    }
+  }
+
+  void _pickProfile(RecordProfile pr) {
+    if (_state != _Rec.idle) return;
+    setState(() => _profile = pr);
+    ref.read(sharedPrefsProvider).setString(_profileKey, pr.id);
+  }
+
+  void _play(FileItem f) {
+    Navigator.of(context).push(fadeSlideRoute(MusicPlayerScreen(songs: _files, index: _files.indexWhere((x) => x.path == f.path).clamp(0, _files.length - 1))));
+  }
+
+  Future<void> _delete(FileItem f) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this recording?'),
+        content: Text(p.basename(f.path)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await File(f.path).delete();
+      await ref.read(musicStatsProvider.notifier).forget(f.path);
+    } catch (_) {}
+    await _loadFiles();
+    ref.invalidate(storageScanProvider);
+  }
+
+  // ------------------------------------------------------------------ build
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final remote = ref.watch(remoteSettingsProvider);
+    final stats = ref.watch(musicStatsProvider);
+    final now = DateTime.now();
+    final busy = _state != _Rec.idle;
+    return PopScope(
+      canPop: !busy,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        await _finish();
+        if (mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Voice Recorder')),
+        body: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                children: [
+                  // timer + meter
+                  Center(
+                    child: Text(
+                      recordClock(_clock.elapsed),
+                      style: TextStyle(fontSize: 56, fontWeight: FontWeight.w300, color: _state == _Rec.recording ? Colors.redAccent : scheme.onSurface, fontFeatures: const [FontFeature.tabularFigures()]),
+                    ),
+                  ),
+                  SizedBox(height: 64, child: CustomPaint(painter: _MeterPainter(_levels, scheme.primary), size: Size.infinite)),
+                  const SizedBox(height: 8),
+                  Text(
+                    switch (_state) { _Rec.idle => 'Ready', _Rec.recording => 'Recording...', _Rec.paused => 'Paused' },
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 16),
+                  // controls
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      if (busy) IconButton(tooltip: 'Discard', iconSize: 30, icon: const Icon(Icons.delete_outline_rounded), onPressed: _discard),
+                      if (busy) const SizedBox(width: 18),
+                      if (!busy)
+                        _BigButton(color: Colors.redAccent, icon: Icons.mic_rounded, label: 'Start recording', onTap: _start)
+                      else if (_state == _Rec.recording)
+                        _BigButton(color: scheme.primary, icon: Icons.pause_rounded, label: 'Pause', onTap: _pause)
+                      else
+                        _BigButton(color: Colors.redAccent, icon: Icons.mic_rounded, label: 'Resume', onTap: _resume),
+                      if (busy) const SizedBox(width: 18),
+                      if (busy) IconButton.filled(tooltip: 'Stop and save', iconSize: 30, icon: const Icon(Icons.stop_rounded), onPressed: () => _finish()),
+                    ],
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(color: scheme.errorContainer, borderRadius: BorderRadius.circular(14)),
+                      child: Row(children: [
+                        Icon(Icons.error_outline_rounded, color: scheme.onErrorContainer),
+                        const SizedBox(width: 10),
+                        Expanded(child: Text(_error!, style: TextStyle(color: scheme.onErrorContainer))),
+                        if (_error!.contains('Settings'))
+                          TextButton(onPressed: openAppSettings, child: const Text('Settings')),
+                      ]),
+                    ),
+                  ],
+                  if (_note != null) ...[
+                    const SizedBox(height: 14),
+                    Text(_note!, textAlign: TextAlign.center, style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600)),
+                  ],
+                  const SizedBox(height: 22),
+                  Text('Quality', style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final pr in recordProfiles)
+                        if (_supported.contains(pr.format) || _supported.isEmpty)
+                          ChoiceChip(
+                            label: Text(pr.label),
+                            selected: pr.id == _profile.id,
+                            onSelected: busy ? null : (_) => _pickProfile(pr),
+                          ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Text('${_profile.summary}\n${_profile.hint} · ${sizePerMinute(_profile)}', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Recording works while Fyleon is open. If you leave the app it pauses. Android shows its microphone indicator while recording.',
+                    style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+                  ),
+                  const SizedBox(height: 22),
+                  Text('Your recordings', style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: 6),
+                  if (_loadingFiles)
+                    const Padding(padding: EdgeInsets.all(20), child: Center(child: CircularProgressIndicator()))
+                  else if (_files.isEmpty)
+                    Padding(padding: const EdgeInsets.symmetric(vertical: 18), child: Text('No recordings yet.', style: TextStyle(color: scheme.onSurfaceVariant)))
+                  else
+                    for (final f in _files)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: CircleAvatar(backgroundColor: scheme.primaryContainer, child: Icon(Icons.graphic_eq_rounded, color: scheme.primary)),
+                        title: Text(p.basenameWithoutExtension(f.path), maxLines: 1, overflow: TextOverflow.ellipsis),
+                        subtitle: Text('${dateTimeLabel(addedTimeOf(f, stats.of(f.path), now).time, now)} · ${formatSize(f.size)}'),
+                        onTap: busy ? null : () => _play(f),
+                        trailing: IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline_rounded), onPressed: busy ? null : () => _delete(f)),
+                      ),
+                ],
+              ),
+            ),
+            // banner only: never a full-screen ad while recording (blueprint 14.2)
+            if (remote.musicBannerEnabled && !busy) const BottomSafe(child: BannerAdWidget()) else const BottomSafe(child: SizedBox.shrink()),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BigButton extends StatelessWidget {
+  const _BigButton({required this.color, required this.icon, required this.label, required this.onTap});
+
+  final Color color;
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 88,
+          height: 88,
+          decoration: BoxDecoration(shape: BoxShape.circle, color: color, boxShadow: [BoxShadow(color: color.withValues(alpha: 0.4), blurRadius: 18, spreadRadius: 1)]),
+          child: Icon(icon, color: Colors.white, size: 42),
+        ),
+      ),
+    );
+  }
+}
+
+class _MeterPainter extends CustomPainter {
+  _MeterPainter(this.levels, this.color);
+
+  final List<double> levels;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const bars = 48;
+    final w = size.width / bars;
+    final paint = Paint()..color = color..strokeCap = StrokeCap.round..strokeWidth = (w * 0.55).clamp(2.0, 8.0);
+    final faint = Paint()..color = color.withValues(alpha: 0.18)..strokeCap = StrokeCap.round..strokeWidth = paint.strokeWidth;
+    final mid = size.height / 2;
+    for (var i = 0; i < bars; i++) {
+      final idx = i - (bars - levels.length);
+      final v = idx >= 0 ? levels[idx] : 0.0;
+      final h = 3 + v * (size.height - 6);
+      final x = w * i + w / 2;
+      canvas.drawLine(Offset(x, mid - h / 2), Offset(x, mid + h / 2), idx >= 0 ? paint : faint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MeterPainter old) => old.levels != levels || old.color != color;
+}

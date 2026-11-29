@@ -56,6 +56,22 @@ import java.util.concurrent.Executors
 // Session 20: the home-screen widget / app shortcut start Fyleon with this action = open the GPS Camera directly.
 const val FYLEON_ACTION_GPS_CAMERA = "com.fyleon.app.OPEN_GPS_CAMERA"
 
+// Session 25: the four new home-screen widgets (Videos, Gallery, Music, Voice Recorder) start Fyleon with one of these actions.
+const val FYLEON_ACTION_VIDEO = "com.fyleon.app.OPEN_VIDEO"
+const val FYLEON_ACTION_GALLERY = "com.fyleon.app.OPEN_GALLERY"
+const val FYLEON_ACTION_MUSIC = "com.fyleon.app.OPEN_MUSIC"
+const val FYLEON_ACTION_RECORDER = "com.fyleon.app.OPEN_RECORDER"
+
+/** Widget / shortcut action -> route name that Dart understands (takeRoute). null = not a route action. */
+fun fyleonRouteForAction(action: String?): String? = when (action) {
+    FYLEON_ACTION_GPS_CAMERA -> "gps_camera"
+    FYLEON_ACTION_VIDEO -> "video"
+    FYLEON_ACTION_GALLERY -> "gallery"
+    FYLEON_ACTION_MUSIC -> "music"
+    FYLEON_ACTION_RECORDER -> "recorder"
+    else -> null
+}
+
 // Copied over the generated MainActivity by tool/patch_android.py.
 // - receives files from "Open with", "Share" and "Send to" (VIEW / SEND / SEND_MULTIPLE)
 // - free storage, share / open-with, APK install
@@ -77,7 +93,7 @@ class MainActivity : AudioServiceActivity() {
     @Volatile private var frameThread: Thread? = null
     private var clearCacheResult: MethodChannel.Result? = null
     private var multicastLock: WifiManager.MulticastLock? = null
-    // screen the launcher asked for ('gps_camera'); Dart takes it with takeRoute
+    // screen the launcher asked for ('gps_camera', 'video', 'gallery', 'music', 'recorder'); Dart takes it with takeRoute
     private var pendingRoute: String? = null
 
     private val reqClearCache = 4711
@@ -175,6 +191,31 @@ class MainActivity : AudioServiceActivity() {
                             val mgr = getSystemService(android.appwidget.AppWidgetManager::class.java)
                             if (mgr != null && mgr.isRequestPinAppWidgetSupported) {
                                 result.success(mgr.requestPinAppWidget(android.content.ComponentName(this, GpsCameraWidget::class.java), null, null))
+                            } else {
+                                result.success(false)
+                            }
+                        } else {
+                            result.success(false)
+                        }
+                    } catch (e: Throwable) {
+                        result.success(false)
+                    }
+                }
+                // Session 25: ask the launcher to pin one of the new widgets (video, gallery, music, recorder)
+                "pinWidget" -> {
+                    try {
+                        val cls: Class<*>? = when (call.argument<String>("name")) {
+                            "video" -> VideoWidget::class.java
+                            "gallery" -> GalleryWidget::class.java
+                            "music" -> MusicWidget::class.java
+                            "recorder" -> RecorderWidget::class.java
+                            "gps_camera" -> GpsCameraWidget::class.java
+                            else -> null
+                        }
+                        if (cls != null && Build.VERSION.SDK_INT >= 26) {
+                            val mgr = getSystemService(android.appwidget.AppWidgetManager::class.java)
+                            if (mgr != null && mgr.isRequestPinAppWidgetSupported) {
+                                result.success(mgr.requestPinAppWidget(android.content.ComponentName(this, cls), null, null))
                             } else {
                                 result.success(false)
                             }
@@ -354,6 +395,9 @@ class MainActivity : AudioServiceActivity() {
                 }
                 // ---- video player ----
                 "videoInfo" -> videoInfo(call.argument<String>("path"), result)
+                // ---- Session 25: music ----
+                "audioInfo" -> audioInfo(call.argument<String>("path"), result)
+                "audioArt" -> audioArt(call.argument<String>("path"), call.argument<Int>("maxSize") ?: 600, result)
                 "videoThumb" -> videoThumb(call.argument<String>("path"), call.argument<Int>("width") ?: 320, result)
                 "decoderCheck" -> decoderCheck(
                     call.argument<String>("mime"),
@@ -967,6 +1011,94 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    // ------------------------------------------------------------------ Session 25: music tags + artwork
+
+    /** Tags and technical facts of one audio file. Missing values are simply left out (never invented). */
+    private fun audioInfo(path: String?, result: MethodChannel.Result) {
+        infoPool.execute {
+            val out = HashMap<String, Any?>()
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(path!!)
+                fun tag(key: Int): String? = r.extractMetadata(key)?.trim()?.takeIf { it.isNotEmpty() }
+                tag(MediaMetadataRetriever.METADATA_KEY_TITLE)?.let { out["title"] = it }
+                tag(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.let { out["artist"] = it }
+                tag(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.let { out["album"] = it }
+                tag(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.let { out["albumArtist"] = it }
+                tag(MediaMetadataRetriever.METADATA_KEY_GENRE)?.let { out["genre"] = it }
+                tag(MediaMetadataRetriever.METADATA_KEY_YEAR)?.let { out["year"] = it }
+                tag(MediaMetadataRetriever.METADATA_KEY_CD_TRACK_NUMBER)?.let { out["track"] = it }
+                out["durationMs"] = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                out["bitrate"] = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull() ?: 0L
+                out["mime"] = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
+                out["hasArt"] = r.embeddedPicture != null
+            } catch (e: Exception) {
+            } finally {
+                try {
+                    r.release()
+                } catch (e: Exception) {
+                }
+            }
+            val ex = MediaExtractor()
+            try {
+                ex.setDataSource(path!!)
+                for (i in 0 until ex.trackCount) {
+                    val f = ex.getTrackFormat(i)
+                    val mime = f.getString(MediaFormat.KEY_MIME) ?: ""
+                    if (mime.startsWith("audio/")) {
+                        out["codec"] = mime
+                        numberOf(f, MediaFormat.KEY_SAMPLE_RATE)?.let { out["sampleRate"] = it.toInt() }
+                        numberOf(f, MediaFormat.KEY_CHANNEL_COUNT)?.let { out["channels"] = it.toInt() }
+                        break
+                    }
+                }
+            } catch (e: Exception) {
+            } finally {
+                try {
+                    ex.release()
+                } catch (e: Exception) {
+                }
+            }
+            runOnUiThread { result.success(out) }
+        }
+    }
+
+    /** JPEG bytes of the cover picture inside the file (scaled down to at most [maxSize] px), or null when there is none. */
+    private fun audioArt(path: String?, maxSize: Int, result: MethodChannel.Result) {
+        infoPool.execute {
+            var bytes: ByteArray? = null
+            val r = MediaMetadataRetriever()
+            try {
+                r.setDataSource(path!!)
+                val raw = r.embeddedPicture
+                if (raw != null) {
+                    val bounds = android.graphics.BitmapFactory.Options()
+                    bounds.inJustDecodeBounds = true
+                    android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, bounds)
+                    var sample = 1
+                    val limit = maxSize.coerceIn(128, 1600)
+                    while (bounds.outWidth / (sample * 2) >= limit && bounds.outHeight / (sample * 2) >= limit) sample *= 2
+                    val opts = android.graphics.BitmapFactory.Options()
+                    opts.inSampleSize = sample
+                    val bmp = android.graphics.BitmapFactory.decodeByteArray(raw, 0, raw.size, opts)
+                    if (bmp != null) {
+                        val bos = ByteArrayOutputStream()
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 88, bos)
+                        bmp.recycle()
+                        bytes = bos.toByteArray()
+                    }
+                }
+            } catch (e: Exception) {
+            } finally {
+                try {
+                    r.release()
+                } catch (e: Exception) {
+                }
+            }
+            runOnUiThread { result.success(bytes) }
+        }
+    }
+
     private fun scaleJpeg(bmp: Bitmap, width: Int): ByteArray {
         val w = width.coerceIn(64, 1024)
         val h = (bmp.height.toLong() * w / bmp.width.coerceAtLeast(1)).toInt().coerceAtLeast(1)
@@ -1264,10 +1396,11 @@ class MainActivity : AudioServiceActivity() {
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
         val action = intent.action
-        if (action == FYLEON_ACTION_GPS_CAMERA) {
-            // home-screen widget / app shortcut: open the GPS Camera (handled once)
+        val route = fyleonRouteForAction(action)
+        if (route != null) {
+            // home-screen widget / app shortcut: open that feature directly (handled once)
             intent.action = null
-            pendingRoute = "gps_camera"
+            pendingRoute = route
             channel?.invokeMethod("routeReady", null)
             return
         }

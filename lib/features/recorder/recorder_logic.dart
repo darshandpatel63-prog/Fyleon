@@ -1,0 +1,84 @@
+/// Pure Voice Recorder logic (Session 25, unit tested).
+
+/// A recording profile (blueprint 12.1). v1 offers a short list; custom profiles come in the recorder phase.
+class RecordProfile {
+  const RecordProfile({
+    required this.id,
+    required this.label,
+    required this.hint,
+    required this.format,
+    required this.sampleRate,
+    required this.channels,
+    required this.bitRate,
+  });
+
+  final String id;
+  final String label;
+  final String hint;
+
+  /// 'aac' (.m4a) or 'wav' (.wav, uncompressed 16-bit)
+  final String format;
+  final int sampleRate;
+  final int channels;
+
+  /// bits per second for compressed formats, 0 for WAV
+  final int bitRate;
+
+  String get extension => format == 'wav' ? 'wav' : 'm4a';
+
+  /// What the file will be, in plain words (the label always matches what is really recorded).
+  String get summary {
+    final ch = channels == 1 ? 'mono' : 'stereo';
+    final khz = sampleRate % 1000 == 0 ? '${sampleRate ~/ 1000}' : (sampleRate / 1000).toStringAsFixed(1);
+    return format == 'wav' ? 'WAV 16-bit · $khz kHz · $ch' : 'AAC · ${bitRate ~/ 1000} kbps · $khz kHz · $ch';
+  }
+
+  /// Rough size of one minute (for the storage hint).
+  int get bytesPerMinute => format == 'wav' ? sampleRate * channels * 2 * 60 : bitRate ~/ 8 * 60;
+}
+
+const recordProfiles = <RecordProfile>[
+  RecordProfile(id: 'voice', label: 'Voice note', hint: 'Small files, clear speech', format: 'aac', sampleRate: 22050, channels: 1, bitRate: 48000),
+  RecordProfile(id: 'standard', label: 'Standard', hint: 'Good for lectures and meetings', format: 'aac', sampleRate: 44100, channels: 1, bitRate: 96000),
+  RecordProfile(id: 'high', label: 'High quality', hint: 'Music, interviews', format: 'aac', sampleRate: 44100, channels: 2, bitRate: 192000),
+  RecordProfile(id: 'studio', label: 'Studio (WAV)', hint: 'Uncompressed, big files', format: 'wav', sampleRate: 48000, channels: 2, bitRate: 0),
+];
+
+RecordProfile profileById(String? id) => recordProfiles.firstWhere((p) => p.id == id, orElse: () => recordProfiles[1]);
+
+String _two(int v) => v.toString().padLeft(2, '0');
+
+/// "Recording 2026-11-29 10-13-05.m4a" (no characters that file systems dislike).
+String recordingFileName(DateTime t, String extension) =>
+    'Recording ${t.year}-${_two(t.month)}-${_two(t.day)} ${_two(t.hour)}-${_two(t.minute)}-${_two(t.second)}.$extension';
+
+/// Hidden working name while recording; renamed to the real name when the recording is stopped.
+String workingFileName(DateTime t, String extension) => '.recording_${t.millisecondsSinceEpoch}.$extension';
+
+/// dBFS (about -60..0, record package) -> 0..1 for the level meter.
+double levelFromDb(double db) {
+  if (db.isNaN) return 0;
+  if (db <= -60) return 0;
+  if (db >= 0) return 1;
+  return (db + 60) / 60;
+}
+
+/// "0:07", "12:03", "1:02:09" with tenths hidden.
+String recordClock(Duration d) {
+  final h = d.inHours;
+  final m = _two(d.inMinutes.remainder(60));
+  final s = _two(d.inSeconds.remainder(60));
+  return h > 0 ? '$h:$m:$s' : '${d.inMinutes}:$s';
+}
+
+/// A readable size estimate: "about 0.7 MB per minute".
+String sizePerMinute(RecordProfile p) {
+  final mb = p.bytesPerMinute / (1024 * 1024);
+  return mb < 10 ? 'about ${mb.toStringAsFixed(1)} MB per minute' : 'about ${mb.round()} MB per minute';
+}
+
+/// Keeps only the last [max] values (the meter shows a short history).
+List<double> pushLevel(List<double> old, double v, {int max = 48}) {
+  final next = [...old, v];
+  return next.length > max ? next.sublist(next.length - max) : next;
+}

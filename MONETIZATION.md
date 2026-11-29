@@ -62,3 +62,11 @@ The workflow refuses to build a release when a real id is missing in the config 
 - Native: between blocks of pictures in the timeline (one after about `nativeEveryNItems x 2` rows) and in the Albums / Places grids, at most `nativeMaxPerList`; invisible until loaded, never over a picture.
 - Interstitial: only after the picture viewer or the collage screen is closed (`onFileClosed`: every `interstitialEveryNFileCloses` closes, minimum `interstitialMinGapSeconds`). Never before opening a picture, never during editing, markup, slideshow or batch work.
 - All three follow the remote switches (`bannerEnabled`, `nativeEnabled`, `interstitialEnabled`).
+
+
+## Music and Voice Recorder ad placement (session 25)
+- Banner: bottom of the Music library, Music player and Voice Recorder (not while recording). Remote switch `ads.musicBanner`.
+- Native (small): between songs in the library list, same rule as other lists (`nativeEvery`, `nativeMax`), switch `ads.musicListNative`.
+- Native (large, medium template, picture OR video, video starts muted, never takes audio focus): on the player screen in the scrolling middle part only. `ads.musicNativeSlots` = 0-2 (default 1); short screens show fewer; the cover tile in the centre never shows an ad yet (M8).
+- Interstitial: NOT on the music player and NOT on the recorder (music may keep playing; recording must never be interrupted). Post-export interstitial comes with the audio editor (see MUSIC_PLAN.md M4 / M8) and only after the file is saved.
+- Every slot is invisible until loaded; no internet / no fill / no consent = nothing is drawn.

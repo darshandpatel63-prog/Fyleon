@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="fyleon_widget_subtitle">Fyleon</string>
+    <string name="fyleon_widget_video_name">Fyleon Videos</string>
+    <string name="fyleon_widget_video_title">Videos</string>
+    <string name="fyleon_widget_video_description">Opens your videos in Fyleon with one tap.</string>
+    <string name="fyleon_widget_gallery_name">Fyleon Gallery</string>
+    <string name="fyleon_widget_gallery_title">Gallery</string>
+    <string name="fyleon_widget_gallery_description">Opens your pictures in Fyleon with one tap.</string>
+    <string name="fyleon_widget_music_name">Fyleon Music</string>
+    <string name="fyleon_widget_music_title">Music</string>
+    <string name="fyleon_widget_music_description">Opens your music in Fyleon with one tap.</string>
+    <string name="fyleon_widget_recorder_name">Fyleon Voice Recorder</string>
+    <string name="fyleon_widget_recorder_title">Voice Recorder</string>
+    <string name="fyleon_widget_recorder_description">Opens the Fyleon voice recorder with one tap.</string>
+</resources>

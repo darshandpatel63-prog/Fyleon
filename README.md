@@ -7,7 +7,7 @@ Package: `com.fyleon.app`. Phase 1 target: Android.
 PDF, EPUB, text and code (syntax highlight), images, ZIP/JAR/APK/AAB/TAR listing, basic DOCX/XLSX/PPTX,
 list + grid view, sort, filter, search, themes, AdMob (test ads), file manager + code editor, Apps screen with cache sizes,
 background audio, photo editor and Fyleon Dash (send files to nearby devices over Wi-Fi / hotspot),
-GPS Camera (photos stamped with place, time and map; home-screen widget), Settings > Permissions and Legal & support (links to the Fyleon website at DD Tech Labs Hub).
+GPS Camera (photos stamped with place, time and map; home-screen widget), Music library + player, Voice Recorder, home-screen widgets for Videos / Gallery / Music / Voice Recorder (each with the Fyleon logo), Settings > Permissions and Legal & support (links to the Fyleon website at DD Tech Labs Hub).
 
 ## Build with GitHub (no local setup)
 1. Create a GitHub repo and upload everything from this ZIP (keep the `.github` folder).

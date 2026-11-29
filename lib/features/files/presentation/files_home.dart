@@ -20,6 +20,9 @@ import '../../gallery/gallery_screen.dart';
 import '../../video/video_library_screen.dart';
 import '../../dash/dash_screens.dart';
 import '../../gpscamera/gps_camera_screen.dart';
+import '../../music/music_library_screen.dart';
+import '../../recorder/recorder_screen.dart';
+import '../../widgets/widgets_screen.dart';
 import 'category_screen.dart';
 import 'collection_screen.dart';
 import 'recent_all_screen.dart';
@@ -112,6 +115,7 @@ class FilesHome extends ConsumerWidget {
                 onTap: () => Navigator.of(context).push(fadeSlideRoute(switch (c) {
                   FileCategory.videos => const VideoLibraryScreen(),
                   FileCategory.images => const GalleryScreen(),
+                  FileCategory.audio => const MusicLibraryScreen(),
                   _ => CategoryScreen(category: c),
                 })),
               ),
@@ -135,6 +139,28 @@ class FilesHome extends ConsumerWidget {
                 subtitle: 'Photos with place stamp',
                 heroTag: 'cat-gps-camera',
                 onTap: () => Navigator.of(context).push(fadeSlideRoute(const GpsCameraScreen())),
+              ),
+            // Session 25: Voice Recorder and the home-screen widgets
+            if (isAndroid)
+              _BigCard(
+                index: tileIndex++,
+                icon: Icons.mic_rounded,
+                imageAsset: 'assets/icon/widget_recorder.png',
+                color: const Color(0xFFDC2626),
+                title: 'Voice Recorder',
+                subtitle: 'Record, pause, save',
+                heroTag: 'cat-recorder',
+                onTap: () => Navigator.of(context).push(fadeSlideRoute(const RecorderScreen())),
+              ),
+            if (isAndroid)
+              _BigCard(
+                index: tileIndex++,
+                icon: Icons.widgets_rounded,
+                color: const Color(0xFF7C3AED),
+                title: 'Home widgets',
+                subtitle: 'Videos, Gallery, Music...',
+                heroTag: 'cat-widgets',
+                onTap: () => Navigator.of(context).push(fadeSlideRoute(const WidgetsScreen())),
               ),
           ]),
           const NativeAdTile(),

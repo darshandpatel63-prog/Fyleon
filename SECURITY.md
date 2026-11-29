@@ -84,3 +84,11 @@ READ_EXTERNAL_STORAGE (<= Android 12). Play restricts all-files access; a declar
 - Remote tile address (`gps.tileUrl`) must be https, otherwise it is ignored.
 - Legal pages open in the phone's browser (`openUrl` accepts only http/https). The agreement (version + time) is stored in SharedPreferences on the phone; nothing is sent.
 - Permissions page: Fyleon never grants itself a permission. Switching on shows the Android question or the Android page; switching off uses Android 13+ `revokeSelfPermissionOnKill` or the Android settings page.
+
+
+## Voice Recorder and Music (session 25)
+- The microphone permission is asked only when the user taps Start recording. Recording is always visible: the screen shows it, Android shows its own microphone indicator, and Fyleon never hides or disguises it. There is no secret or background recording mode; v1 pauses when the app is left. A later foreground service will show an ongoing notification with Pause / Resume / Stop.
+- Recordings are never uploaded; they stay on the phone in Recordings/Fyleon (or the app folder). The microphone is optional hardware (`required=false`).
+- A recording is written to a hidden working file and renamed when stopped; a discarded or empty recording is deleted.
+- Music tags and cover pictures are read on the phone (MediaMetadataRetriever); play history is stored only in SharedPreferences on the phone.
+- Home-screen widgets are exported receivers that only show a picture and send a fixed action to Fyleon (`OPEN_VIDEO`, `OPEN_GALLERY`, `OPEN_MUSIC`, `OPEN_RECORDER`, `OPEN_GPS_CAMERA`); they carry no data and `fyleonRouteForAction` ignores every other action.

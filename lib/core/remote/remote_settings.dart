@@ -32,6 +32,9 @@ class RemoteSettings {
     this.gpsMapEnabled = true,
     this.gpsWeatherEnabled = false,
     this.gpsTileUrl = '',
+    this.musicBannerEnabled = true,
+    this.musicNativeSlots = 1,
+    this.musicListNativeEnabled = true,
   });
 
   final bool bannerEnabled;
@@ -81,6 +84,16 @@ class RemoteSettings {
   /// Empty = the default tile server of GpsConfig.
   final String gpsTileUrl;
 
+  /// Session 25 (Music): banner at the bottom of the music screens (library, player).
+  final bool musicBannerEnabled;
+
+  /// Large native ad areas on the player screen: 0 = none, 1 = one (default), 2 = two. More is never allowed
+  /// (blueprint 4.8: the screen must not become more advertisement than player). A short screen shows fewer.
+  final int musicNativeSlots;
+
+  /// Small native ads between songs in the music library list.
+  final bool musicListNativeEnabled;
+
   factory RemoteSettings.fromJson(Map<String, dynamic> j) {
     final ads = (j['ads'] as Map?)?.cast<String, dynamic>() ?? {};
     final themes = (j['themes'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -111,6 +124,9 @@ class RemoteSettings {
       gpsInterstitialCooldownSeconds: i(ads['gpsInterstitialCooldown'], 600, 120),
       gpsMapEnabled: b(gps['map'], true),
       gpsWeatherEnabled: b(gps['weather'], false),
+      musicBannerEnabled: b(ads['musicBanner'], true),
+      musicNativeSlots: (ads['musicNativeSlots'] is num ? (ads['musicNativeSlots'] as num).toInt() : 1).clamp(0, 2),
+      musicListNativeEnabled: b(ads['musicListNative'], true),
       gpsTileUrl: gps['tileUrl'] is String && (gps['tileUrl'] as String).startsWith('https://') ? gps['tileUrl'] as String : '',
     );
   }
@@ -135,6 +151,9 @@ class RemoteSettings {
           'gpsInterstitial': gpsInterstitialEnabled,
           'gpsInterstitialEvery': gpsInterstitialEvery,
           'gpsInterstitialCooldown': gpsInterstitialCooldownSeconds,
+          'musicBanner': musicBannerEnabled,
+          'musicNativeSlots': musicNativeSlots,
+          'musicListNative': musicListNativeEnabled,
         },
         'gps': {'map': gpsMapEnabled, 'weather': gpsWeatherEnabled, 'tileUrl': gpsTileUrl},
         'themes': {'premiumUnlockHours': premiumThemeUnlockHours},

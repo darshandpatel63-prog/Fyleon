@@ -38,3 +38,10 @@ Tooltips on icon buttons, text scaling respected, contrast from Material color s
 - GPS Camera: black full-screen camera; top row = flash, timer, shape, grid, level, settings; location chip top-left of the picture (tap = location options); tap the stamp = open the stamp designer (bottom sheet, live preview stays above);
   bottom = thumbnail, shutter, switch camera. The banner sits below the controls, never over the picture.
 - Permissions page: one switch per permission with a one-line reason; honest note that Android has the last word.
+
+
+## Session 25 additions
+- Music player: toolbar (back, title, favorite, share, details, more) - optional large native ad - centre cover tile (28 px radius, 62 % of the width, max 320) - title / artist / facts - optional second large ad - PINNED: seek bar, centred row [10 s back] [Play/Pause 52 px, filled] [10 s forward], then shuffle / previous / speed chip / next / repeat - banner. Only the middle part scrolls, so no ad can cover a control.
+- Music library rows: 46 px cover tile, title, artist + length + size, and the time ("Today · 10:13 AM"); group headers in the primary colour with a count; mini player (secondary container) above the banner.
+- Voice Recorder: big timer (red while recording), level meter of the last 48 readings, one 88 px round button (red mic = start / resume, primary = pause), Stop and Discard beside it, quality chips with a plain summary line ("AAC · 96 kbps · 44.1 kHz · mono") and the size per minute.
+- Widgets: rounded 22 dp gradient card (video orange, gallery pink-violet, music violet-indigo, recorder red-rose), the symbol with the Fyleon logo inside it, wide layout adds the name.

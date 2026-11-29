@@ -1,0 +1,495 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:just_audio/just_audio.dart';
+
+import '../../core/native/native_bridge.dart';
+import '../../core/remote/remote_settings.dart';
+import '../../core/utils/format.dart';
+import '../../shared/widgets/bottom_safe.dart';
+import '../ads/banner_ad_widget.dart';
+import '../ads/native_media_ad.dart';
+import '../files/application/collections_providers.dart';
+import '../files/domain/file_item.dart';
+import '../viewer/audio_engine.dart';
+import '../viewer/viewer_prefs.dart';
+import 'music_logic.dart';
+import 'music_prefs.dart';
+
+/// Session 25: the music player (blueprint section 4).
+/// Layout: toolbar - [large native ad, optional] - centre media tile (cover art, never blank) - song info -
+/// [large native ad, optional] - seek bar - centred row [10s back] [Play/Pause] [10s forward] - speed / repeat / shuffle - banner.
+/// Seek bar, buttons and banner are PINNED at the bottom; only the middle part scrolls, so no ad can ever cover a control.
+/// Music keeps playing when this screen is closed (the library shows a mini player).
+class MusicPlayerScreen extends ConsumerStatefulWidget {
+  const MusicPlayerScreen({super.key, required this.songs, required this.index});
+
+  final List<FileItem> songs;
+  final int index;
+
+  @override
+  ConsumerState<MusicPlayerScreen> createState() => _MusicPlayerScreenState();
+}
+
+class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with WidgetsBindingObserver {
+  final AudioPlayer _p = AudioEngine.instance.player;
+  StreamSubscription<int?>? _indexSub;
+  int _current = 0;
+  AudioTags? _tags;
+  String? _error;
+  bool _ready = false;
+  double _speed = 1.0;
+  double? _drag;
+  Timer? _sleep;
+  bool _sleepAfterTrack = false;
+  String? _sleepNote;
+
+  FileItem get _item => widget.songs[_current.clamp(0, widget.songs.length - 1)];
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _current = widget.index.clamp(0, widget.songs.length - 1);
+    _init();
+  }
+
+  Future<void> _init() async {
+    try {
+      final paths = [for (final s in widget.songs) s.path];
+      final engine = AudioEngine.instance;
+      final same = listEquals(engine.queuePaths, paths) && _p.currentIndex == widget.index && _p.audioSource != null;
+      if (!same) {
+        await engine.loadQueue([for (final s in widget.songs) QueueSong(path: s.path, title: titleFromFileName(s.name))], widget.index);
+        unawaited(_p.play());
+      }
+      if (!mounted) return;
+      _current = _p.currentIndex ?? widget.index;
+      _speed = _p.speed;
+      setState(() => _ready = true);
+      _onSong(_current, count: !same);
+      _indexSub = _p.currentIndexStream.listen((i) {
+        if (i == null || !mounted || i == _current) return;
+        if (_sleepAfterTrack) {
+          _sleepAfterTrack = false;
+          _sleepNote = null;
+          _p.pause();
+        }
+        setState(() => _current = i);
+        _onSong(i, count: true);
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = 'This audio file could not be played on this device.\n$e');
+    }
+  }
+
+  Future<void> _onSong(int i, {required bool count}) async {
+    if (i < 0 || i >= widget.songs.length) return;
+    final path = widget.songs[i].path;
+    if (count) unawaited(ref.read(musicStatsProvider.notifier).played(path));
+    final t = await MusicMetaCache.instance.tags(path);
+    if (mounted && widget.songs[_current.clamp(0, widget.songs.length - 1)].path == path) setState(() => _tags = t);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // the owner switched "Background play" off: pause when the app is left
+    if (state == AppLifecycleState.paused && !ref.read(backgroundPlayProvider)) _p.pause();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _indexSub?.cancel();
+    _sleep?.cancel();
+    // the song keeps playing: the player screen is only a view of the shared engine
+    super.dispose();
+  }
+
+  // ------------------------------------------------------------------ actions
+
+  void _toggle(PlayerState? st) {
+    if (st?.processingState == ProcessingState.completed) {
+      _p.seek(Duration.zero, index: 0);
+      _p.play();
+    } else {
+      (st?.playing ?? false) ? _p.pause() : _p.play();
+    }
+  }
+
+  void _setSleep(Duration? d, {bool afterTrack = false}) {
+    _sleep?.cancel();
+    _sleepAfterTrack = afterTrack;
+    if (d == null && !afterTrack) {
+      setState(() => _sleepNote = null);
+      return;
+    }
+    if (d != null) {
+      _sleep = Timer(d, () {
+        _p.pause();
+        if (mounted) setState(() => _sleepNote = null);
+      });
+    }
+    setState(() => _sleepNote = afterTrack ? 'Stops after this song' : 'Stops in ${d!.inMinutes} min');
+  }
+
+  Future<void> _share() async {
+    final ok = await NativeBridge.instance.shareFiles([_item.path]);
+    if (!ok && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sharing is not available here.')));
+  }
+
+  void _cycleLoop(LoopMode m) => _p.setLoopMode(switch (m) { LoopMode.off => LoopMode.all, LoopMode.all => LoopMode.one, LoopMode.one => LoopMode.off });
+
+  void _showInfo() {
+    final now = DateTime.now();
+    final rec = ref.read(musicStatsProvider).of(_item.path);
+    final added = addedTimeOf(_item, rec, now);
+    final t = _tags;
+    final rows = <(String, String)>[
+      ('File name', _item.name),
+      ('Folder', _item.path.substring(0, _item.path.length - _item.name.length)),
+      ('Size', formatSize(_item.size)),
+      if (t != null && t.durationMs > 0) ('Duration', clock(t.duration)),
+      if (t?.title != null) ('Title', t!.title!),
+      if (t?.artist != null) ('Artist', t!.artist!),
+      if (t?.album != null) ('Album', t!.album!),
+      if (t?.genre != null) ('Genre', t!.genre!),
+      if (t?.year != null) ('Year', t!.year!),
+      if (t != null && bitrateLabel(t.bitrate).isNotEmpty) ('Bitrate', bitrateLabel(t.bitrate)),
+      if (t != null && sampleRateLabel(t.sampleRate).isNotEmpty) ('Sample rate', sampleRateLabel(t.sampleRate)),
+      if (t != null && channelsLabel(t.channels).isNotEmpty) ('Channels', channelsLabel(t.channels)),
+      if (t?.codec != null) ('Codec', t!.codec!),
+      ('Added', '${fullDateTime(added.time)}\n${sourceLabel(added.source)}'),
+      ('File modified', fullDateTime(_item.modified)),
+      if (rec?.lastPlayedMs != null) ('Last played', fullDateTime(DateTime.fromMillisecondsSinceEpoch(rec!.lastPlayedMs!))),
+      if ((rec?.playCount ?? 0) > 0) ('Played', '${rec!.playCount} time${rec.playCount == 1 ? '' : 's'}'),
+    ];
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.8),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            children: [
+              Text('Song details', style: Theme.of(ctx).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              for (final r in rows)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: 108, child: Text(r.$1, style: TextStyle(color: Theme.of(ctx).colorScheme.onSurfaceVariant))),
+                      Expanded(child: SelectableText(r.$2)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------------ build
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final remote = ref.watch(remoteSettingsProvider);
+    final fav = ref.watch(favoritesProvider).contains(_item.path);
+    final title = _tags?.title ?? titleFromFileName(_item.name);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 17)),
+        actions: [
+          IconButton(
+            tooltip: fav ? 'Remove from favorites' : 'Add to favorites',
+            icon: Icon(fav ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: fav ? Colors.redAccent : null),
+            onPressed: () => ref.read(favoritesProvider.notifier).toggle(_item.path),
+          ),
+          IconButton(tooltip: 'Share', icon: const Icon(Icons.share_rounded), onPressed: _share),
+          IconButton(tooltip: 'Details', icon: const Icon(Icons.info_outline_rounded), onPressed: _showInfo),
+          PopupMenuButton<int>(
+            tooltip: 'More',
+            onSelected: (v) {
+              switch (v) {
+                case 0:
+                  _setSleep(const Duration(minutes: 15));
+                case 1:
+                  _setSleep(const Duration(minutes: 30));
+                case 2:
+                  _setSleep(const Duration(minutes: 60));
+                case 3:
+                  _setSleep(null, afterTrack: true);
+                case 4:
+                  _setSleep(null);
+              }
+            },
+            itemBuilder: (_) => [
+              const PopupMenuItem(enabled: false, child: Text('Sleep timer')),
+              const PopupMenuItem(value: 0, child: Text('Stop in 15 min')),
+              const PopupMenuItem(value: 1, child: Text('Stop in 30 min')),
+              const PopupMenuItem(value: 2, child: Text('Stop in 60 min')),
+              const PopupMenuItem(value: 3, child: Text('Stop after this song')),
+              if (_sleepNote != null) const PopupMenuItem(value: 4, child: Text('Turn sleep timer off')),
+            ],
+          ),
+        ],
+      ),
+      body: _error != null
+          ? Center(child: Padding(padding: const EdgeInsets.all(24), child: Text(_error!, textAlign: TextAlign.center)))
+          : !_ready
+              ? const Center(child: CircularProgressIndicator())
+              : LayoutBuilder(
+                  builder: (context, c) {
+                    final slots = playerNativeSlots(height: c.maxHeight, configuredMax: remote.musicNativeSlots);
+                    return Column(
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            child: Column(
+                              children: [
+                                if (slots >= 1) const NativeMediaAd(key: ValueKey('music-native-top')),
+                                const SizedBox(height: 10),
+                                _ArtTile(path: _item.path, tags: _tags),
+                                _SongInfo(item: _item, tags: _tags, note: _sleepNote, scheme: scheme),
+                                if (slots >= 2) const NativeMediaAd(key: ValueKey('music-native-bottom')),
+                                const SizedBox(height: 8),
+                              ],
+                            ),
+                          ),
+                        ),
+                        _controls(scheme),
+                        if (remote.musicBannerEnabled) const BottomSafe(child: BannerAdWidget()) else const BottomSafe(child: SizedBox(height: 4)),
+                      ],
+                    );
+                  },
+                ),
+    );
+  }
+
+  Widget _controls(ColorScheme scheme) {
+    return StreamBuilder<PlayerState>(
+      stream: _p.playerStateStream,
+      builder: (context, stateSnap) {
+        final st = stateSnap.data;
+        final playing = (st?.playing ?? false) && st?.processingState != ProcessingState.completed;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // seek bar: position - slider - total
+              StreamBuilder<Duration>(
+                stream: _p.positionStream,
+                builder: (context, posSnap) {
+                  final dur = _p.duration ?? _tags?.duration ?? Duration.zero;
+                  final total = dur.inMilliseconds <= 0 ? 1 : dur.inMilliseconds;
+                  final pos = (posSnap.data ?? Duration.zero).inMilliseconds.clamp(0, total);
+                  final shown = _drag ?? pos.toDouble();
+                  return Row(
+                    children: [
+                      SizedBox(width: 46, child: Text(clock(Duration(milliseconds: shown.round())), style: const TextStyle(fontSize: 12.5))),
+                      Expanded(
+                        child: Slider(
+                          min: 0,
+                          max: total.toDouble(),
+                          value: shown.clamp(0, total.toDouble()),
+                          onChanged: (x) => setState(() => _drag = x),
+                          onChangeEnd: (x) {
+                            _p.seek(Duration(milliseconds: x.round()));
+                            setState(() => _drag = null);
+                          },
+                        ),
+                      ),
+                      SizedBox(width: 46, child: Text(clock(dur), textAlign: TextAlign.end, style: const TextStyle(fontSize: 12.5))),
+                    ],
+                  );
+                },
+              ),
+              // centred transport row
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  IconButton(
+                    tooltip: 'Back 10 seconds',
+                    iconSize: 40,
+                    icon: const Icon(Icons.replay_10_rounded),
+                    onPressed: () => _p.seek(seekBy(_p.position, -10, _p.duration ?? Duration.zero)),
+                  ),
+                  const SizedBox(width: 18),
+                  IconButton.filled(
+                    tooltip: playing ? 'Pause' : 'Play',
+                    iconSize: 52,
+                    padding: const EdgeInsets.all(14),
+                    icon: Icon(playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
+                    onPressed: () => _toggle(st),
+                  ),
+                  const SizedBox(width: 18),
+                  IconButton(
+                    tooltip: 'Forward 10 seconds',
+                    iconSize: 40,
+                    icon: const Icon(Icons.forward_10_rounded),
+                    onPressed: () => _p.seek(seekBy(_p.position, 10, _p.duration ?? Duration.zero)),
+                  ),
+                ],
+              ),
+              // shuffle - previous - speed - next - repeat
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  StreamBuilder<bool>(
+                    stream: _p.shuffleModeEnabledStream,
+                    builder: (context, s) {
+                      final on = s.data ?? false;
+                      return IconButton(
+                        tooltip: on ? 'Shuffle on' : 'Shuffle off',
+                        icon: Icon(Icons.shuffle_rounded, color: on ? scheme.primary : null),
+                        onPressed: () => _p.setShuffleModeEnabled(!on),
+                      );
+                    },
+                  ),
+                  IconButton(tooltip: 'Previous song', icon: const Icon(Icons.skip_previous_rounded), onPressed: widget.songs.length > 1 ? _p.seekToPrevious : null),
+                  PopupMenuButton<double>(
+                    tooltip: 'Playback speed',
+                    initialValue: _speed,
+                    onSelected: (s) {
+                      setState(() => _speed = s);
+                      _p.setSpeed(s);
+                    },
+                    itemBuilder: (_) => [for (final s in musicSpeeds) PopupMenuItem(value: s, child: Text('${s}x'))],
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: scheme.outlineVariant)),
+                      child: Text('${_speed}x', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    ),
+                  ),
+                  IconButton(tooltip: 'Next song', icon: const Icon(Icons.skip_next_rounded), onPressed: widget.songs.length > 1 ? _p.seekToNext : null),
+                  StreamBuilder<LoopMode>(
+                    stream: _p.loopModeStream,
+                    builder: (context, s) {
+                      final m = s.data ?? LoopMode.off;
+                      return IconButton(
+                        tooltip: switch (m) { LoopMode.off => 'Repeat off', LoopMode.all => 'Repeat all', LoopMode.one => 'Repeat one' },
+                        icon: Icon(m == LoopMode.one ? Icons.repeat_one_rounded : Icons.repeat_rounded, color: m == LoopMode.off ? null : scheme.primary),
+                        onPressed: () => _cycleLoop(m),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The centre media tile: the song's own cover picture; when there is none, Fyleon's branded artwork. Never blank.
+class _ArtTile extends StatelessWidget {
+  const _ArtTile({required this.path, required this.tags});
+
+  final String path;
+  final AudioTags? tags;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = MediaQuery.sizeOf(context).width;
+    final side = (w * 0.62).clamp(160.0, 320.0);
+    return SizedBox(
+      width: side,
+      height: side,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: FutureBuilder<Uint8List?>(
+          key: ValueKey(path),
+          future: MusicMetaCache.instance.art(path),
+          builder: (context, snap) {
+            final bytes = snap.data;
+            if (bytes == null) return const FyleonDefaultArt();
+            return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true, errorBuilder: (_, __, ___) => const FyleonDefaultArt());
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Branded default artwork (gradient + Fyleon logo + note). Also used by the library rows and the mini player.
+class FyleonDefaultArt extends StatelessWidget {
+  const FyleonDefaultArt({super.key, this.small = false});
+
+  final bool small;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(gradient: LinearGradient(colors: [scheme.primary, scheme.tertiary], begin: Alignment.topLeft, end: Alignment.bottomRight)),
+      child: Center(
+        child: small
+            ? const Icon(Icons.music_note_rounded, color: Colors.white, size: 24)
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 84,
+                    height: 84,
+                    child: Image.asset('assets/icon/fyleon_mark.png', errorBuilder: (_, __, ___) => const Icon(Icons.music_note_rounded, color: Colors.white, size: 72)),
+                  ),
+                  const SizedBox(height: 10),
+                  const Icon(Icons.music_note_rounded, color: Colors.white70, size: 34),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+class _SongInfo extends StatelessWidget {
+  const _SongInfo({required this.item, required this.tags, required this.note, required this.scheme});
+
+  final FileItem item;
+  final AudioTags? tags;
+  final String? note;
+  final ColorScheme scheme;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tags;
+    final title = t?.title ?? titleFromFileName(item.name);
+    final sub = [if (t?.artist != null) t!.artist!, if (t?.album != null) t!.album!].join(' · ');
+    final facts = [
+      if (item.ext.isNotEmpty) item.ext.toUpperCase(),
+      formatSize(item.size),
+      if (t != null && t.durationMs > 0) clock(t.duration),
+      if (t != null && bitrateLabel(t.bitrate).isNotEmpty) bitrateLabel(t.bitrate),
+    ].join('  ·  ');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 18, 28, 4),
+      child: Column(
+        children: [
+          Text(title, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+          if (sub.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(sub, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: scheme.onSurfaceVariant)),
+          ],
+          const SizedBox(height: 6),
+          Text(facts, textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+          if (note != null) ...[
+            const SizedBox(height: 6),
+            Text(note!, style: TextStyle(color: scheme.primary, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ],
+        ],
+      ),
+    );
+  }
+}

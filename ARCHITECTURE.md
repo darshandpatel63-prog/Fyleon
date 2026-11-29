@@ -22,6 +22,10 @@
         gpscamera/                   GPS Camera: pure rules (gps_format, gps_models, gps_policy: unit tested), gps_prefs + gps_ads (saved state), gps_services (location, address, weather, map tiles),
                                      gps_sensors (compass/level), stamp_renderer (one painter for preview AND photo), stamp_composer (decode once, crop, stamp, encode once in an isolate),
                                      gps_camera_screen, stamp_editor_sheet, gps_review_screen, gps_settings_screen, gps_banner
+        music/                       Session 25: music_logic (pure: dates, grouping, sort, search, stats; tested), music_prefs (play history + tag / cover cache),
+                                     music_library_screen (tabs, mini player), music_player_screen (cover tile, pinned controls, ad slots)
+        recorder/                    Session 25: recorder_logic (pure: profiles, names, meter; tested), recorder_screen (Voice Recorder v1, `record` package)
+        widgets/                     Session 25: widget_routes (pure: route names + widget list; tested), widgets_screen (Home widgets, Add buttons)
         legal/                       legal_links (all website pages), legal_state (agreement saved once), consent_screen (first start), legal_screen (Settings), legal_actions (open in browser)
         apps/                        installed apps (apps_model = pure filter/sort, providers, screen, guided queue screen)
         video/                       video player v1: video_player_screen (UI + gestures + queue), video_library_screen, video_settings_screen,
@@ -88,3 +92,9 @@ Example JSON:
 - `config/packs.json` (asset): index address + public key. `packs/` + `tool/build_packs.py` + `build-packs.yml` / `packs-key.yml` on the repo side.
 - `format_catalog.dart`: `FormatInfo.pack`, `knownViewers`, `registerExtraFormats()`, `allFormats`.
 
+
+
+## Home-screen widgets (session 25)
+`tool/templates/widgets/` (Kotlin providers, layouts, drawables, previews) -> copied into android/ by `patch_widgets()` in `tool/patch_android.py`.
+Flow: widget tap -> PendingIntent with action `com.fyleon.app.OPEN_*` -> `MainActivity.handleIntent` -> `fyleonRouteForAction()` -> `pendingRoute` + `routeReady` -> Dart `home_screen._checkRoute()` -> `widgetRouteFromName()` -> the screen.
+To add a widget: new class in `FyleonShortcutWidgets.kt`, action + route in `fyleonRouteForAction`, `WidgetRoute` value + `fyleonWidgets` entry in Dart, picture in `tool/make_widget_assets.py`, receiver in `widgets_receiver_xml()`, strings + info xml, test in `test/session25_test.dart`.
