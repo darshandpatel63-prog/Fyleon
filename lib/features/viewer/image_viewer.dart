@@ -3,12 +3,17 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../../core/native/native_bridge.dart';
 import '../../core/utils/format.dart';
 import '../../shared/widgets/animations.dart';
 import '../files/domain/file_item.dart';
+import '../files/application/browse_controller.dart';
+import '../files/application/collections_providers.dart';
+import '../files/data/trash_service.dart';
 import '../gallery/exif_reader.dart';
+import '../gallery/gallery_tools.dart';
 import '../gallery/markup_screen.dart';
 import '../gallery/photo_info_sheet.dart';
 import 'file_neighbors.dart';
@@ -107,6 +112,54 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen> {
       setState(() => _rev++);
       if (widget.items == null) await _loadSiblings(cur.path);
     }
+  }
+
+  /// Move the picture that is on the screen to the Trash (restorable for 30 days), then show the next one.
+  Future<void> _trash() async {
+    if (_playing) _stopSlideshow();
+    final cur = _items[_index];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.delete_outline_rounded),
+        title: const Text('Move to Trash?'),
+        content: Text('"${cur.name}" can be restored from the Trash within 30 days.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Move to Trash')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    try {
+      await moveToTrash(cur.path);
+    } catch (_) {
+      messenger.showSnackBar(const SnackBar(content: Text('Could not move this picture to the Trash.')));
+      return;
+    }
+    await ref.read(favoritesProvider.notifier).remove(cur.path);
+    await ref.read(starredProvider.notifier).remove(cur.path);
+    ref.invalidate(storageScanProvider);
+    ref.invalidate(directoryListingProvider(p.dirname(cur.path)));
+    galleryDirty.value++;
+    messenger.showSnackBar(SnackBar(content: Text('"${cur.name}" moved to the Trash')));
+    if (!mounted) return;
+    if (_items.length <= 1) {
+      navigator.pop();
+      return;
+    }
+    final next = [..._items]..removeAt(_index);
+    final idx = _index >= next.length ? next.length - 1 : _index;
+    final old = _pc;
+    setState(() {
+      _items = next;
+      _index = idx;
+      _zoomed = false;
+      _pc = PageController(initialPage: idx);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
   }
 
   Future<void> _shareClean() async {
@@ -209,6 +262,7 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen> {
                           ),
                         ),
                         IconButton(color: Colors.white, tooltip: 'Details', icon: const Icon(Icons.info_outline_rounded), onPressed: () => showPhotoInfo(context, cur)),
+                        IconButton(color: Colors.white, tooltip: 'Move to Trash', icon: const Icon(Icons.delete_outline_rounded), onPressed: _trash),
                         PopupMenuButton<String>(
                           iconColor: Colors.white,
                           tooltip: 'More',
@@ -256,7 +310,19 @@ class _ImageViewerScreenState extends ConsumerState<ImageViewerScreen> {
                 child: AnimatedOpacity(
                   opacity: _chrome ? 1 : 0,
                   duration: const Duration(milliseconds: 220),
-                  child: Center(child: ViewerPill(item: cur, hide: hide, onEdit: _edit)),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ViewerPill(item: cur, hide: hide, onEdit: _edit),
+                      const SizedBox(width: 10),
+                      Material(
+                        color: const Color(0xE61E1E1E),
+                        shape: const CircleBorder(side: BorderSide(color: Colors.white12)),
+                        child: IconButton(color: const Color(0xFFFF8A80), tooltip: 'Move to Trash', icon: const Icon(Icons.delete_outline_rounded), onPressed: _trash),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

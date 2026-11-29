@@ -40,7 +40,8 @@ Fyleon is not only a viewer. It is **a complete file manager + file creator + co
 - [x] Session 21: Gallery v1 part 1 (timeline, albums, favorites/screenshots/camera/GIF chips, EXIF details, share without location) - code written, to be compiled
 - [x] Session 22: Gallery part 2 = editor undo/redo, hold-to-compare, exposure/warmth/sharpen/vignette - code written, to be compiled
 - [x] Session 23: Gallery part 3 (search, jump to date, albums copy/move, rename, collage, batch resize/convert, duplicates, markup, straighten/highlights/shadows/tint, slideshow, clean share) + fix of build #64 - code written, to be compiled
-- [ ] Gallery later: MediaStore index, map view, Safe-folder encryption, free crop, curves
+- [x] Session 24: Gallery finish = native + interstitial ads, Trash in viewer, date taken (EXIF), Places - code written, to be compiled
+- [ ] Gallery later (only if the owner asks): MediaStore index, Set as wallpaper, Safe-folder encryption, free crop, curves
 - [ ] Music v1 (library, playlists, mini player, lyrics, equalizer)
 - [ ] Formats F3-F6: WASM runtime + W packs (SQLite, 7z/RAR, RAW, MOBI, legacy Office, DWG...)
 - [ ] Dash phase 2: Nearby Connections (Bluetooth + Wi-Fi Direct), encryption, resume

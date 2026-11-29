@@ -6,12 +6,13 @@ import '../files/domain/file_item.dart';
 
 enum GroupMode { day, month, year }
 
-enum GalleryTab { all, albums, favorites, screenshots, camera, gifs }
+enum GalleryTab { all, albums, places, favorites, screenshots, camera, gifs }
 
 extension GalleryTabX on GalleryTab {
   String get label => switch (this) {
         GalleryTab.all => 'All',
         GalleryTab.albums => 'Albums',
+        GalleryTab.places => 'Places',
         GalleryTab.favorites => 'Favorites',
         GalleryTab.screenshots => 'Screenshots',
         GalleryTab.camera => 'Camera',
@@ -78,13 +79,14 @@ String groupTitle(DateTime t, GroupMode mode, {DateTime? now}) {
 }
 
 /// Newest first, grouped by day / month / year.
-List<PhotoGroup> groupPhotos(List<FileItem> items, GroupMode mode, {DateTime? now}) {
-  final sorted = [...items]..sort((a, b) => photoTime(b).compareTo(photoTime(a)));
+List<PhotoGroup> groupPhotos(List<FileItem> items, GroupMode mode, {DateTime? now, DateTime Function(FileItem)? timeOf}) {
+  final time = timeOf ?? photoTime;
+  final sorted = [...items]..sort((a, b) => time(b).compareTo(time(a)));
   final out = <PhotoGroup>[];
   String? lastKey;
   List<FileItem>? bucket;
   for (final f in sorted) {
-    final t = photoTime(f);
+    final t = time(f);
     final k = groupKey(t, mode);
     if (k != lastKey) {
       bucket = <FileItem>[];
@@ -145,6 +147,7 @@ List<FileItem> filterForTab(List<FileItem> all, GalleryTab tab, Set<String> favo
   switch (tab) {
     case GalleryTab.all:
     case GalleryTab.albums:
+    case GalleryTab.places:
       return all;
     case GalleryTab.favorites:
       return [for (final f in all) if (favorites.contains(f.path)) f];

@@ -157,3 +157,8 @@ macOS Finder, Linux file managers. Own UI and names; nothing copied.)
 - Selection: copy / move to album (new album too), rename pattern, collage (2-9), resize / convert / watermark, Safe folder.
 - Viewer: Markup (pen, highlighter, arrow, box, circle, text, solid redact), Share without location, Slideshow.
 - Editor: Straighten, Highlights, Shadows, Tint.
+
+### Gallery finish (session 24)
+- Native ads between photo blocks and in Albums / Places, interstitial after closing the viewer (normal rule), banner at the bottom.
+- Viewer: Move to Trash (top bar + bottom button).
+- View menu: Use date taken (EXIF). Chip: Places (grouped by GPS, place names from the phone's geocoder).

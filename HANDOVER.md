@@ -1,6 +1,6 @@
 # HANDOVER (read this first in every new chat)
 
-Last updated: 2026-11-28, end of session 23 (Gallery part 3 + build fix; 22 = Gallery part 2: editor undo/redo, compare, exposure/warmth/sharpen/vignette; 21 = Gallery v1 part 1: timeline, albums, EXIF info, clean share; 20 = GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
+Last updated: 2026-11-29, end of session 24 (Gallery finish: ads, Trash button in the viewer, date taken, Places; 23 = Gallery part 3 + build fix; 22 = Gallery part 2: editor undo/redo, compare, exposure/warmth/sharpen/vignette; 21 = Gallery v1 part 1: timeline, albums, EXIF info, clean share; 20 = GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
 
 ## Rules for the next session
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
@@ -212,6 +212,29 @@ Done:
 - Tests: `test/session8_test.dart` (toolbar layout, crop math, rotate/crop with the image package, apps filter, Dash helpers, loopback
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
+
+## Session 24: Gallery finish - ads, Trash in the viewer, date taken, Places - code written, NOT compiled
+Build of session 23 succeeded on GitHub (owner confirmed). Owner asked: native + interstitial ads in the Gallery like the other pages, a Trash option in the picture viewer, and "200% complete" Gallery.
+### What is new
+- **Native ads in the Gallery** (same `NativeAdTile`, same remote settings: `nativeEnabled`, `nativeEveryNItems`, `nativeMaxPerList`): in the timeline between blocks of pictures (one ad after about `rows x 2` rows, never over a picture, never before the first block; a long day/month is split into blocks), and in the Albums / Places grids. Tiles stay invisible until loaded. Banner stays at the bottom.
+- **Interstitial**: after the picture viewer or the collage screen is CLOSED the Gallery calls `adService.onFileClosed()` = the normal rule (every Nth close + minimum gap from remote settings). Never before a picture opens.
+- **Viewer: Move to Trash** - trash icon in the top bar AND a round trash button next to the bottom pill. Confirm dialog, restorable 30 days, then the next picture is shown (viewer closes when it was the last). Stops a running slideshow, updates Gallery / file lists / Favorites / Stars.
+- **Use date taken (EXIF)** in the View menu: timeline, group headers and Jump to date use the EXIF date instead of the file date (photos copied from elsewhere land at the right day). 
+- **Places chip**: pictures grouped by GPS (grid cell ~2 km), card shows the cover, place name (phone's own geocoder, coordinates fall back offline) and count. Tap opens the pictures like an album.
+- `photo_index.dart`: reads EXIF date + GPS of JPEGs once (first 256 KB each, in an isolate), cached in `photo_index_v1.json` in the app support folder, re-read only when size or date of a file changed. Built ONLY when "date taken" is on or Places is opened. Nothing leaves the phone except the place-name lookup done by the phone's geocoder.
+- Jump to date now finishes on the real header (`ensureVisible`) because native ads have no fixed height.
+- Tests added to `test/session23_test.dart`: PhotoMeta json, takenTime, timeline with date taken, place clusters, `readPhotoMetas` with a real JPEG fixture.
+### Risks for the first build
+`geocoding` Placemark fields (`locality`, `subLocality`, `subAdministrativeArea`, `administrativeArea`, `country`), `Scrollable.ensureVisible`, slivers list with `SliverToBoxAdapter(NativeAdTile)`. Send the failing line if any.
+### Honest limits (still NOT in the Gallery)
+- No native MediaStore index (timeline still comes from the storage scan; refresh is automatic; first "date taken" read of a big gallery takes a while, then it is cached).
+- No wallpaper / contact-picture "Set as" (needs Kotlin + permission), no face / object search, no cloud.
+- The Safe folder is PIN-protected but its files are not encrypted yet (needs a crypto package decision).
+- Editor: no curves, healing, stickers, frames; crop is ratio + zoom + pan. RAW / TIFF / JXL / PSD and HEIC without phone support: Format Packs.
+- Native ad tiles are rebuilt when scrolled far away (same behaviour as the other pages).
+### Next steps (session 24 view)
+1. Android Build (debug); paste the failing log part if any. Then phone test: ads show between photos (use a debug test-ads build), interstitial after closing 4 pictures, trash icon in the viewer (top + bottom), date taken on/off, Places (needs photos with GPS, e.g. GPS Camera), jump to date.
+2. Then Music v1.
 
 ## Session 23: Gallery part 3 (rest of the Gallery) + build #64 fix - code written, NOT compiled
 ### Build #64 fix (from the owner's GitHub screenshots)

@@ -46,11 +46,12 @@ List<double> groupOffsets(List<PhotoGroup> groups, {required int cols, required 
 }
 
 /// Groups are newest first. Returns the first group at or before the end of [day] (or the last group).
-int groupIndexForDate(List<PhotoGroup> groups, DateTime day) {
+int groupIndexForDate(List<PhotoGroup> groups, DateTime day, {DateTime Function(FileItem)? timeOf}) {
   if (groups.isEmpty) return 0;
+  final time = timeOf ?? photoTime;
   final end = DateTime(day.year, day.month, day.day, 23, 59, 59, 999);
   for (var i = 0; i < groups.length; i++) {
-    if (!photoTime(groups[i].items.first).isAfter(end)) return i;
+    if (!time(groups[i].items.first).isAfter(end)) return i;
   }
   return groups.length - 1;
 }

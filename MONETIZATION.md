@@ -55,3 +55,10 @@ The workflow refuses to build a release when a real id is missing in the config 
 - Prices live in the store consoles; show them from the store API. Entitlements/flags via Remote Config.
 - Pro = no ads, all themes, advanced tools. Account (Google sign-in) is only needed for restore/sync, not for payment.
 - Premium themes on platforms without ads (desktop) are currently open; revisit with the subscription.
+
+
+## Gallery ad placement (session 24)
+- Banner: bottom of the Gallery screen.
+- Native: between blocks of pictures in the timeline (one after about `nativeEveryNItems x 2` rows) and in the Albums / Places grids, at most `nativeMaxPerList`; invisible until loaded, never over a picture.
+- Interstitial: only after the picture viewer or the collage screen is closed (`onFileClosed`: every `interstitialEveryNFileCloses` closes, minimum `interstitialMinGapSeconds`). Never before opening a picture, never during editing, markup, slideshow or batch work.
+- All three follow the remote switches (`bannerEnabled`, `nativeEnabled`, `interstitialEnabled`).

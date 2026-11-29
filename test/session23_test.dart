@@ -8,6 +8,7 @@ import 'package:fyleon/features/files/domain/file_item.dart';
 import 'package:fyleon/features/files/domain/file_kind.dart';
 import 'package:fyleon/features/gallery/gallery_logic.dart';
 import 'package:fyleon/features/gallery/gallery_tools.dart';
+import 'package:fyleon/features/gallery/photo_index.dart';
 import 'package:fyleon/features/gallery/markup_screen.dart';
 import 'package:fyleon/features/viewer/image_editor_screen.dart';
 import 'package:image/image.dart' as img;
@@ -19,6 +20,38 @@ Uint8List solidPng(int w, int h, int r, int g, int b) {
   final im = img.Image(width: w, height: h);
   img.fill(im, color: img.ColorRgb8(r, g, b));
   return Uint8List.fromList(img.encodePng(im));
+}
+
+/// Tiny JPEG with EXIF: orientation 1, ISO 400 and GPS 22 18 0 N / 73 12 36 E.
+Uint8List jpegWithGps() {
+  final tiff = <int>[];
+  void u16(int v) => tiff.addAll([v & 255, (v >> 8) & 255]);
+  void u32(int v) => tiff.addAll([v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >> 24) & 255]);
+  tiff.addAll([0x49, 0x49]);
+  u16(42);
+  u32(8);
+  u16(3);
+  u16(0x0112); u16(3); u32(1); u16(1); u16(0);
+  u16(0x8769); u16(4); u32(1); u32(8 + 2 + 36 + 4);
+  u16(0x8825); u16(4); u32(1); u32(8 + 2 + 36 + 4 + 2 + 12);
+  u32(0);
+  u16(1);
+  u16(0x8827); u16(3); u32(1); u16(400); u16(0);
+  final gpsStart = tiff.length;
+  u16(4);
+  final valuesAt = gpsStart + 2 + 48 + 4;
+  u16(1); u16(2); u32(2); tiff.addAll([0x4E, 0, 0, 0]);
+  u16(2); u16(5); u32(3); u32(valuesAt);
+  u16(3); u16(2); u32(2); tiff.addAll([0x45, 0, 0, 0]);
+  u16(4); u16(5); u32(3); u32(valuesAt + 24);
+  u32(0);
+  for (final r in [[22, 1], [18, 1], [0, 1], [73, 1], [12, 1], [36, 1]]) {
+    u32(r[0]);
+    u32(r[1]);
+  }
+  final body = <int>[0x45, 0x78, 0x69, 0x66, 0, 0, ...tiff];
+  final len = body.length + 2;
+  return Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE1, (len >> 8) & 255, len & 255, ...body, 0xFF, 0xDA, 0x00, 0x02, 1, 2, 3, 4, 0xFF, 0xD9]);
 }
 
 void main() {
@@ -248,6 +281,84 @@ void main() {
       expect(w.$2.dx, closeTo(10 - 5 * math.cos(0.5), 1e-6));
       expect(w.$1.dy, closeTo(-w.$2.dy, 1e-6));
       expect(w.$1.dy.abs(), closeTo(5 * math.sin(0.5), 1e-6));
+    });
+  });
+
+  group('photo index, date taken, places', () {
+    test('PhotoMeta survives the cache file (json)', () {
+      const m = PhotoMeta(size: 10, modMs: 20, takenMs: 30, lat: 1.5, lon: -2.5);
+      final back = PhotoMeta.fromJson(m.toJson())!;
+      expect(back.size, 10);
+      expect(back.modMs, 20);
+      expect(back.takenMs, 30);
+      expect(back.lat, 1.5);
+      expect(back.lon, -2.5);
+      expect(back.hasGps, isTrue);
+      final none = PhotoMeta.fromJson(const PhotoMeta(size: 1, modMs: 2).toJson())!;
+      expect(none.hasGps, isFalse);
+      expect(PhotoMeta.fromJson('broken'), isNull);
+      expect(PhotoMeta.fromJson([1, 2]), isNull);
+    });
+
+    test('takenTime is null when unknown', () {
+      final f = photo('/a/1.jpg', DateTime(2026, 1, 1));
+      expect(takenTime(f, null), isNull);
+      expect(takenTime(f, {'/a/1.jpg': const PhotoMeta(size: 1, modMs: 1)}), isNull);
+      final t = DateTime(2020, 5, 6, 7, 8, 9);
+      expect(takenTime(f, {'/a/1.jpg': PhotoMeta(size: 1, modMs: 1, takenMs: t.millisecondsSinceEpoch)}), t);
+    });
+
+    test('timeline can use the date taken instead of the file date', () {
+      final a = photo('/a/a.jpg', DateTime(2026, 11, 28)); // copied today, taken in 2019
+      final b = photo('/a/b.jpg', DateTime(2026, 11, 27));
+      final taken = {'/a/a.jpg': DateTime(2019, 3, 1)};
+      DateTime timeOf(FileItem f) => taken[f.path] ?? f.modified;
+      final groups = groupPhotos([a, b], GroupMode.year, timeOf: timeOf);
+      expect(groups.map((g) => g.title), ['2026', '2019']);
+      expect(groups.last.items.single.name, 'a.jpg');
+      expect(groupIndexForDate(groups, DateTime(2019, 6, 1), timeOf: timeOf), 1);
+    });
+
+    test('places: pictures close together form one place, far ones another', () {
+      final t = DateTime(2026, 1, 1);
+      final items = [
+        photo('/a/1.jpg', t),
+        photo('/a/2.jpg', t.add(const Duration(days: 1))),
+        photo('/a/3.jpg', t),
+        photo('/a/4.jpg', t),
+      ];
+      final idx = {
+        '/a/1.jpg': const PhotoMeta(size: 1, modMs: 1, lat: 22.3000, lon: 73.2000),
+        '/a/2.jpg': const PhotoMeta(size: 1, modMs: 1, lat: 22.3050, lon: 73.2040),
+        '/a/3.jpg': const PhotoMeta(size: 1, modMs: 1, lat: 28.6, lon: 77.2),
+        // /a/4.jpg has no GPS
+      };
+      final places = clusterPlaces(items, idx);
+      expect(places.length, 2);
+      expect(places.first.items.length, 2);
+      expect(places.first.cover.name, '2.jpg'); // newest first
+      expect(places.first.lat, closeTo(22.3025, 1e-6));
+      expect(places.last.items.single.name, '3.jpg');
+      expect(clusterPlaces(items, {}), isEmpty);
+    });
+
+    test('readPhotoMetas reads GPS from a real file and skips unreadable ones', () async {
+      final f = File('${tmp.path}/gps.jpg')..writeAsBytesSync(jpegWithGps());
+      final plain = File('${tmp.path}/plain.jpg')..writeAsBytesSync([0xFF, 0xD8, 0xFF, 0xD9]);
+      final out = await readPhotoMetas([IndexInput(f.path, 5, 6), IndexInput(plain.path, 4, 7)]);
+      expect(out[f.path]!.hasGps, isTrue);
+      expect(out[f.path]!.lat, closeTo(22.3, 1e-6));
+      expect(out[f.path]!.lon, closeTo(73.21, 1e-6));
+      expect(out[f.path]!.size, 5);
+      expect(out[plain.path]!.hasGps, isFalse);
+      expect(isExifPicture('/x/A.JPG'), isTrue);
+      expect(isExifPicture('/x/a.png'), isFalse);
+    });
+
+    test('Places chip uses all pictures like Albums', () {
+      final items = [photo('/a/1.jpg', DateTime(2026, 1, 1))];
+      expect(filterForTab(items, GalleryTab.places, {}).length, 1);
+      expect(GalleryTab.places.label, 'Places');
     });
   });
 }

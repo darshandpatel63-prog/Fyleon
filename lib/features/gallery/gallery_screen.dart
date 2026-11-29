@@ -1,14 +1,20 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geocoding/geocoding.dart' as geo;
 import 'package:path/path.dart' as p;
 
 import '../../core/native/native_bridge.dart';
+import '../../core/remote/remote_settings.dart';
+import '../../core/utils/platform_utils.dart';
 import '../../core/utils/format.dart';
 import '../../shared/widgets/animations.dart';
 import '../../shared/widgets/empty_state.dart';
+import '../ads/ad_service.dart';
 import '../ads/banner_ad_widget.dart';
+import '../ads/native_ad_tile.dart';
 import '../dash/dash_screens.dart';
 import '../files/application/collections_providers.dart';
 import '../files/data/trash_service.dart';
@@ -23,14 +29,18 @@ import 'gallery_actions.dart';
 import 'gallery_logic.dart';
 import 'gallery_prefs.dart';
 import 'gallery_tools.dart';
+import 'photo_index.dart';
 
 /// Gallery: timeline (day / month / year), Albums (device folders), Favorites, Screenshots, Camera, GIFs.
 /// With [albumPath] it shows one album only.
 class GalleryScreen extends ConsumerStatefulWidget {
-  const GalleryScreen({super.key, this.albumPath, this.albumName});
+  const GalleryScreen({super.key, this.albumPath, this.albumName, this.customItems});
 
   final String? albumPath;
   final String? albumName;
+
+  /// A ready list of pictures (a place). Shown like an album.
+  final List<FileItem>? customItems;
 
   @override
   ConsumerState<GalleryScreen> createState() => _GalleryScreenState();
@@ -45,8 +55,10 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> with WidgetsBindi
   bool _searching = false;
   String _query = '';
   DateTime _lastScan = DateTime.now();
+  final GlobalKey _jumpKey = GlobalKey();
+  int _jumpIndex = -1;
 
-  bool get _isAlbum => widget.albumPath != null;
+  bool get _isAlbum => widget.albumPath != null || widget.customItems != null;
 
   @override
   void initState() {
@@ -96,8 +108,16 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> with WidgetsBindi
     } catch (_) {}
   }
 
-  void _open(FileItem f, List<FileItem> flat) {
-    Navigator.of(context).push(fadeSlideRoute(ImageViewerScreen(item: f, items: flat)));
+  /// The full-screen ad (if one is due by the normal rules: every Nth close + minimum gap) comes AFTER the viewer
+  /// is closed, never before a picture opens.
+  Future<void> _open(FileItem f, List<FileItem> flat) async {
+    await Navigator.of(context).push(fadeSlideRoute(ImageViewerScreen(item: f, items: flat)));
+    if (mounted) ref.read(adServiceProvider).onFileClosed();
+  }
+
+  Future<void> _openCollage() async {
+    await Navigator.of(context).push(fadeSlideRoute(CollageScreen(paths: _selected.toList())));
+    if (mounted) ref.read(adServiceProvider).onFileClosed();
   }
 
   // ------------------------------------------------------------------ actions on the selection
@@ -205,17 +225,25 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> with WidgetsBindi
     }
   }
 
-  Future<void> _jumpToDate(List<PhotoGroup> groups, int cols, double tile) async {
+  Future<void> _jumpToDate(List<PhotoGroup> groups, int cols, double tile, DateTime Function(FileItem) timeOf) async {
     if (groups.isEmpty || !_scroll.hasClients) return;
-    final newest = photoTime(groups.first.items.first);
-    final oldest = photoTime(groups.last.items.last);
+    final newest = timeOf(groups.first.items.first);
+    final oldest = timeOf(groups.last.items.last);
     final last = DateTime(newest.year, newest.month, newest.day);
     final first = DateTime(oldest.year, oldest.month, oldest.day);
     final picked = await showDatePicker(context: context, initialDate: last, firstDate: first, lastDate: last, helpText: 'Jump to date');
     if (picked == null || !mounted || !_scroll.hasClients) return;
     final offsets = groupOffsets(groups, cols: cols, tile: tile);
-    final target = offsets[groupIndexForDate(groups, picked)].clamp(0.0, _scroll.position.maxScrollExtent);
+    final target = offsets[groupIndexForDate(groups, picked, timeOf: timeOf)].clamp(0.0, _scroll.position.maxScrollExtent);
+    final index = groupIndexForDate(groups, picked, timeOf: timeOf);
+    setState(() => _jumpIndex = index);
     await _scroll.animateTo(target, duration: const Duration(milliseconds: 450), curve: Curves.easeOutCubic);
+    // native ads between the groups have no fixed height: finish the move on the real header
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    final ctx = _jumpKey.currentContext;
+    if (ctx != null && ctx.mounted) {
+      await Scrollable.ensureVisible(ctx, duration: const Duration(milliseconds: 250), alignment: 0.0);
+    }
   }
 
   // ------------------------------------------------------------------ build
@@ -230,13 +258,25 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> with WidgetsBindi
 
     final everything = (scan.valueOrNull?.byCategory[FileCategory.images] ?? const <FileItem>[]).where((f) => !_gone.contains(f.path)).toList();
     var all = everything;
-    if (_isAlbum) all = inAlbum(all, widget.albumPath!);
+    if (widget.customItems != null) {
+      all = [for (final f in widget.customItems!) if (!_gone.contains(f.path)) f];
+    } else if (_isAlbum) {
+      all = inAlbum(all, widget.albumPath!);
+    }
     if (_query.trim().isNotEmpty) all = [for (final f in all) if (matchesQuery(f, _query)) f];
     final tab = _isAlbum ? GalleryTab.all : _tab;
-    final visible = tab == GalleryTab.albums ? const <FileItem>[] : filterForTab(all, tab, favs);
-    final groups = groupPhotos(visible, prefs.mode);
+    final visible = (tab == GalleryTab.albums || tab == GalleryTab.places) ? const <FileItem>[] : filterForTab(all, tab, favs);
+    // EXIF index (date taken + GPS) is read only when the owner needs it: "date taken" or the Places chip
+    final needsIndex = prefs.useTaken || tab == GalleryTab.places;
+    final indexAsync = needsIndex ? ref.watch(photoIndexProvider) : null;
+    final index = indexAsync?.valueOrNull;
+    DateTime timeOf(FileItem f) => (prefs.useTaken ? takenTime(f, index) : null) ?? f.modified;
+    final groups = groupPhotos(visible, prefs.mode, timeOf: timeOf);
     final flat = [for (final g in groups) ...g.items];
     final metrics = timelineMetrics(MediaQuery.sizeOf(context).width, prefs.columns);
+    final remote = ref.watch(remoteSettingsProvider);
+    final adMax = (adsSupported && remote.nativeEnabled) ? remote.nativeMaxPerList : 0;
+    final adRows = math.max(2, remote.nativeEveryNItems);
 
     return PopScope(
       canPop: !selecting && !_searching,
@@ -296,11 +336,15 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> with WidgetsBindi
                       }),
                     ),
                   if (!_searching && tab != GalleryTab.albums && groups.isNotEmpty)
-                    IconButton(tooltip: 'Jump to date', icon: const Icon(Icons.event_rounded), onPressed: () => _jumpToDate(groups, metrics.cols, metrics.tile)),
+                    IconButton(tooltip: 'Jump to date', icon: const Icon(Icons.event_rounded), onPressed: () => _jumpToDate(groups, metrics.cols, metrics.tile, timeOf)),
                   PopupMenuButton<String>(
                     tooltip: 'View',
                     icon: const Icon(Icons.tune_rounded),
                     onSelected: (v) {
+                      if (v == 'taken') {
+                        ref.read(galleryPrefsProvider.notifier).setUseTaken(!prefs.useTaken);
+                        return;
+                      }
                       final n = int.parse(v.substring(1));
                       if (v.startsWith('g')) {
                         ref.read(galleryPrefsProvider.notifier).setMode(GroupMode.values[n]);
@@ -312,6 +356,8 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> with WidgetsBindi
                       const PopupMenuItem<String>(enabled: false, height: 32, child: Text('Group by')),
                       for (final m in GroupMode.values)
                         CheckedPopupMenuItem<String>(value: 'g${m.index}', checked: prefs.mode == m, child: Text(switch (m) { GroupMode.day => 'Day', GroupMode.month => 'Month', GroupMode.year => 'Year' })),
+                      const PopupMenuDivider(),
+                      CheckedPopupMenuItem<String>(value: 'taken', checked: prefs.useTaken, child: const Text('Use date taken (EXIF)')),
                       const PopupMenuDivider(),
                       const PopupMenuItem<String>(enabled: false, height: 32, child: Text('Pictures per row')),
                       for (final c in [2, 3, 4, 5, 6]) CheckedPopupMenuItem<String>(value: 'c$c', checked: prefs.columns == c, child: Text('$c')),
@@ -361,6 +407,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> with WidgetsBindi
                   ],
                 ),
               ),
+            if (indexAsync != null && indexAsync.isLoading) const LinearProgressIndicator(minHeight: 2),
             Expanded(
               child: scan.when(
                 skipLoadingOnReload: true,
@@ -376,13 +423,50 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> with WidgetsBindi
                   if (tab == GalleryTab.albums) {
                     final albums = groupAlbums(all);
                     if (albums.isEmpty) return _empty(tab);
-                    return RefreshIndicator(onRefresh: _refresh, child: _AlbumGrid(albums: albums, onOpen: _openAlbum));
+                    return RefreshIndicator(
+                      onRefresh: _refresh,
+                      child: _CoverGrid(
+                        count: albums.length,
+                        cover: (i) => albums[i].cover,
+                        title: (i) => Text(albums[i].name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: (i) => '${albums[i].count} - ${formatSize(albums[i].bytes)}',
+                        onOpen: (i) => _openAlbum(albums[i]),
+                        adMax: adMax,
+                        adEvery: adRows,
+                      ),
+                    );
+                  }
+                  if (tab == GalleryTab.places) {
+                    if (index == null) {
+                      if (indexAsync != null && indexAsync.hasError) return EmptyState(icon: Icons.error_outline_rounded, title: 'Could not read the locations', message: '${indexAsync.error}', actionLabel: 'Try again', onAction: _refresh);
+                      return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [CircularProgressIndicator(), SizedBox(height: 14), Text('Reading photo locations...')]));
+                    }
+                    final places = clusterPlaces(all, index);
+                    if (places.isEmpty) return _empty(tab);
+                    return RefreshIndicator(
+                      onRefresh: _refresh,
+                      child: _CoverGrid(
+                        count: places.length,
+                        cover: (i) => places[i].cover,
+                        title: (i) => _PlaceName(lat: places[i].lat, lon: places[i].lon),
+                        subtitle: (i) => countText(places[i].items.length),
+                        onOpen: (i) => Navigator.of(context).push(
+                          fadeSlideRoute(GalleryScreen(customItems: places[i].items, albumName: _PlaceName.cached(places[i].lat, places[i].lon) ?? 'Place')),
+                        ),
+                        adMax: adMax,
+                        adEvery: adRows,
+                      ),
+                    );
                   }
                   if (groups.isEmpty) return _empty(tab);
                   return RefreshIndicator(
                     onRefresh: _refresh,
                     child: _Timeline(
                       controller: _scroll,
+                      adMax: adMax,
+                      adRows: adRows,
+                      jumpIndex: _jumpIndex,
+                      jumpKey: _jumpKey,
                       groups: groups,
                       columns: prefs.columns,
                       favorites: favs,
@@ -444,7 +528,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> with WidgetsBindi
                             case 'rename':
                               _rename();
                             case 'collage':
-                              Navigator.of(context).push(fadeSlideRoute(CollageScreen(paths: _selected.toList())));
+                              _openCollage();
                             case 'resize':
                               showBatchSheet(context, _selected.toList());
                             case 'safe':
@@ -481,6 +565,7 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> with WidgetsBindi
 
   Widget _empty(GalleryTab tab) {
     final (IconData icon, String title, String? msg) = switch (tab) {
+      GalleryTab.places => (Icons.place_outlined, 'No pictures with a location', 'Only JPEG pictures that contain GPS data are listed. Pictures from Fyleon GPS Camera always have it.'),
       GalleryTab.favorites => (Icons.favorite_border_rounded, 'No favorite pictures yet', 'Long-press a picture, then tap the heart.'),
       GalleryTab.screenshots => (Icons.screenshot_rounded, 'No screenshots found', 'Screenshots are found in folders called "Screenshots".'),
       GalleryTab.camera => (Icons.photo_camera_outlined, 'No camera pictures found', 'Pictures from DCIM/Camera and Fyleon GPS Camera show here.'),
@@ -496,6 +581,10 @@ class _GalleryScreenState extends ConsumerState<GalleryScreen> with WidgetsBindi
 class _Timeline extends StatelessWidget {
   const _Timeline({
     required this.controller,
+    required this.adMax,
+    required this.adRows,
+    required this.jumpIndex,
+    required this.jumpKey,
     required this.groups,
     required this.columns,
     required this.favorites,
@@ -506,6 +595,14 @@ class _Timeline extends StatelessWidget {
   });
 
   final ScrollController controller;
+
+  /// Most native ads in the whole timeline (0 = none).
+  final int adMax;
+
+  /// One native ad after about [adRows] x 2 rows of pictures.
+  final int adRows;
+  final int jumpIndex;
+  final GlobalKey jumpKey;
   final List<PhotoGroup> groups;
   final int columns;
   final Set<String> favorites;
@@ -513,6 +610,38 @@ class _Timeline extends StatelessWidget {
   final ValueChanged<FileItem> onTap;
   final ValueChanged<FileItem> onLongPress;
   final ValueChanged<PhotoGroup> onToggleGroup;
+
+  Widget _header(BuildContext context, PhotoGroup g, bool selecting, Key? key) {
+    final scheme = Theme.of(context).colorScheme;
+    return SliverToBoxAdapter(
+      child: SizedBox(
+        key: key,
+        height: kGroupHeaderHeight,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 6, 0),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text.rich(
+                  TextSpan(
+                    text: g.title,
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                    children: [TextSpan(text: '   ${countText(g.items.length)}', style: TextStyle(fontWeight: FontWeight.w500, fontSize: 12, color: scheme.onSurfaceVariant))],
+                  ),
+                ),
+              ),
+              if (selecting)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(g.items.every((f) => selected.contains(f.path)) ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: scheme.primary),
+                  onPressed: () => onToggleGroup(g),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -523,47 +652,30 @@ class _Timeline extends StatelessWidget {
     final tile = m.tile;
     const gap = kGridGap;
     final cacheWidth = (tile * dpr).round().clamp(64, 600);
-    final scheme = Theme.of(context).colorScheme;
     final selecting = selected.isNotEmpty;
 
-    return CustomScrollView(
-      controller: controller,
-      physics: const AlwaysScrollableScrollPhysics(),
-      cacheExtent: 600,
-      slivers: [
-        for (final g in groups) ...[
-          SliverToBoxAdapter(
-            child: SizedBox(
-              height: kGroupHeaderHeight,
-              child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 0, 6, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        text: g.title,
-                        style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                        children: [TextSpan(text: '   ${countText(g.items.length)}', style: TextStyle(fontWeight: FontWeight.w500, fontSize: 12, color: scheme.onSurfaceVariant))],
-                      ),
-                    ),
-                  ),
-                  if (selecting)
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(g.items.every((f) => selected.contains(f.path)) ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded, color: scheme.primary),
-                      onPressed: () => onToggleGroup(g),
-                    ),
-                ],
-              ),
-            ),
-            ),
-          ),
+    // A native ad sits between two blocks of pictures, never over a picture and never before the first ones.
+    // Without ads every group is one grid (as before).
+    final adEvery = cols * adRows * 2;
+    final chunk = adMax > 0 ? adEvery : 1 << 30;
+    const spacer = SliverToBoxAdapter(child: SizedBox(height: gap));
+
+    final slivers = <Widget>[];
+    var since = 0;
+    var placed = 0;
+    for (var gi = 0; gi < groups.length; gi++) {
+      final g = groups[gi];
+      slivers.add(_header(context, g, selecting, gi == jumpIndex ? jumpKey : null));
+      var start = 0;
+      while (start < g.items.length) {
+        final from = start;
+        final end = math.min(start + chunk, g.items.length);
+        slivers.add(
           SliverGrid(
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, mainAxisSpacing: gap, crossAxisSpacing: gap),
             delegate: SliverChildBuilderDelegate(
               (context, i) {
-                final f = g.items[i];
+                final f = g.items[from + i];
                 return _PhotoTile(
                   key: ValueKey(f.path),
                   item: f,
@@ -575,13 +687,31 @@ class _Timeline extends StatelessWidget {
                   onLongPress: () => onLongPress(f),
                 );
               },
-              childCount: g.items.length,
+              childCount: end - from,
               addAutomaticKeepAlives: false,
             ),
           ),
-        ],
-        const SliverToBoxAdapter(child: SizedBox(height: 24)),
-      ],
+        );
+        since += end - from;
+        final isLast = gi == groups.length - 1 && end == g.items.length;
+        start = end;
+        if (!isLast && adMax > 0 && placed < adMax && since >= adEvery) {
+          if (end < g.items.length) slivers.add(spacer);
+          slivers.add(const SliverToBoxAdapter(child: NativeAdTile()));
+          placed++;
+          since = 0;
+        } else if (end < g.items.length) {
+          slivers.add(spacer);
+        }
+      }
+    }
+    slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 24)));
+
+    return CustomScrollView(
+      controller: controller,
+      physics: const AlwaysScrollableScrollPhysics(),
+      cacheExtent: 600,
+      slivers: slivers,
     );
   }
 }
@@ -664,11 +794,24 @@ class _PhotoTile extends StatelessWidget {
 
 // ---------------------------------------------------------------------- albums
 
-class _AlbumGrid extends StatelessWidget {
-  const _AlbumGrid({required this.albums, required this.onOpen});
+class _CoverGrid extends StatelessWidget {
+  const _CoverGrid({
+    required this.count,
+    required this.cover,
+    required this.title,
+    required this.subtitle,
+    required this.onOpen,
+    required this.adMax,
+    required this.adEvery,
+  });
 
-  final List<PhotoAlbum> albums;
-  final ValueChanged<PhotoAlbum> onOpen;
+  final int count;
+  final FileItem Function(int) cover;
+  final Widget Function(int) title;
+  final String Function(int) subtitle;
+  final void Function(int) onOpen;
+  final int adMax;
+  final int adEvery;
 
   @override
   Widget build(BuildContext context) {
@@ -676,16 +819,11 @@ class _AlbumGrid extends StatelessWidget {
     final dpr = MediaQuery.devicePixelRatioOf(context);
     final cols = width > 900 ? 5 : (width > 600 ? 4 : 2);
     final scheme = Theme.of(context).colorScheme;
-    return GridView.builder(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, mainAxisSpacing: 14, crossAxisSpacing: 12, childAspectRatio: 0.86),
-      itemCount: albums.length,
-      itemBuilder: (context, i) {
-        final a = albums[i];
-        return InkWell(
+    final cacheWidth = ((width / cols) * dpr).round().clamp(120, 700);
+
+    Widget card(int i) => InkWell(
           borderRadius: BorderRadius.circular(16),
-          onTap: () => onOpen(a),
+          onTap: () => onOpen(i),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -694,9 +832,9 @@ class _AlbumGrid extends StatelessWidget {
                   borderRadius: BorderRadius.circular(16),
                   child: SizedBox.expand(
                     child: Image.file(
-                      File(a.cover.path),
+                      File(cover(i).path),
                       fit: BoxFit.cover,
-                      cacheWidth: ((width / cols) * dpr).round().clamp(120, 700),
+                      cacheWidth: cacheWidth,
                       filterQuality: FilterQuality.low,
                       errorBuilder: (context, error, stack) => Container(color: scheme.surfaceContainerHighest, child: const Icon(Icons.photo_library_outlined)),
                     ),
@@ -704,12 +842,92 @@ class _AlbumGrid extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 6),
-              Text(a.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-              Text('${a.count} - ${formatSize(a.bytes)}', style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
+              title(i),
+              Text(subtitle(i), style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant)),
             ],
           ),
         );
-      },
-    );
+
+    // one native ad after every block of (columns x adEvery) cards
+    final block = adMax > 0 ? cols * adEvery : 1 << 30;
+    final slivers = <Widget>[];
+    var placed = 0;
+    for (var start = 0; start < count; start += block) {
+      final end = math.min(start + block, count);
+      slivers.add(
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+          sliver: SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: cols, mainAxisSpacing: 14, crossAxisSpacing: 12, childAspectRatio: 0.86),
+            delegate: SliverChildBuilderDelegate((context, i) => card(start + i), childCount: end - start),
+          ),
+        ),
+      );
+      if (end < count && placed < adMax) {
+        slivers.add(const SliverToBoxAdapter(child: NativeAdTile()));
+        placed++;
+      }
+    }
+    slivers.add(const SliverToBoxAdapter(child: SizedBox(height: 24)));
+    return CustomScrollView(physics: const AlwaysScrollableScrollPhysics(), slivers: slivers);
   }
+}
+
+/// Name of a place for a Places card, from the phone's own geocoder (the coordinates go to the phone's
+/// location service, never to Fyleon). Falls back to the coordinates when offline.
+class _PlaceName extends StatefulWidget {
+  const _PlaceName({required this.lat, required this.lon});
+
+  final double lat;
+  final double lon;
+
+  static final Map<String, String> _cache = {};
+
+  static String _key(double lat, double lon) => '${lat.toStringAsFixed(2)},${lon.toStringAsFixed(2)}';
+
+  static String? cached(double lat, double lon) => _cache[_key(lat, lon)];
+
+  @override
+  State<_PlaceName> createState() => _PlaceNameState();
+}
+
+class _PlaceNameState extends State<_PlaceName> {
+  String? _name;
+
+  @override
+  void initState() {
+    super.initState();
+    _name = _PlaceName.cached(widget.lat, widget.lon);
+    if (_name == null) _load();
+  }
+
+  Future<void> _load() async {
+    final fallback = '${widget.lat.toStringAsFixed(2)}, ${widget.lon.toStringAsFixed(2)}';
+    String? found;
+    try {
+      final list = await geo.placemarkFromCoordinates(widget.lat, widget.lon).timeout(const Duration(seconds: 6));
+      if (list.isNotEmpty) {
+        final pm = list.first;
+        String? pick(List<String?> options) {
+          for (final o in options) {
+            if (o != null && o.trim().isNotEmpty) return o.trim();
+          }
+          return null;
+        }
+
+        final city = pick([pm.locality, pm.subLocality, pm.subAdministrativeArea]);
+        final region = pick([pm.administrativeArea, pm.country]);
+        if (city != null && region != null && city != region) {
+          found = '$city, $region';
+        } else {
+          found = city ?? region;
+        }
+      }
+    } catch (_) {}
+    if (found != null) _PlaceName._cache[_PlaceName._key(widget.lat, widget.lon)] = found;
+    if (mounted) setState(() => _name = found ?? fallback);
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(_name ?? 'Finding place...', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700));
 }
