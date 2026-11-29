@@ -29,6 +29,8 @@ const _perms = <_Perm>[
       android: ['android.permission.CAMERA'], handler: Permission.camera),
   _Perm('location', Icons.location_on_rounded, 'Location', 'GPS Camera: the place, address and coordinates on the photo. Used only while the camera is open.', _Kind.runtime,
       android: ['android.permission.ACCESS_FINE_LOCATION', 'android.permission.ACCESS_COARSE_LOCATION'], handler: Permission.locationWhenInUse),
+  _Perm('microphone', Icons.mic_rounded, 'Microphone', 'Voice Recorder: records only after you tap Start, and only while Fyleon is open. Nothing is uploaded.', _Kind.runtime,
+      android: ['android.permission.RECORD_AUDIO'], handler: Permission.microphone),
   _Perm('notifications', Icons.notifications_rounded, 'Notifications', 'Playback controls in the notification and on the lock screen.', _Kind.runtime,
       android: ['android.permission.POST_NOTIFICATIONS'], handler: Permission.notification),
   _Perm('allfiles', Icons.folder_shared_rounded, 'All files access', 'Browse every folder, open and manage files. Optional: Fyleon still opens files you pick without it.', _Kind.special),

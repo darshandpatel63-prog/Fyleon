@@ -141,7 +141,7 @@ Future<void> _saveCache(Map<String, PhotoMeta> map) async {
 /// read once per file and kept in a small file (photo_index_v1.json) on the phone. Nothing leaves the phone.
 final photoIndexProvider = FutureProvider<Map<String, PhotoMeta>>((ref) async {
   final scan = await ref.watch(storageScanProvider.future);
-  final images = scan.byCategory[FileCategory.images] ?? const <FileItem>[];
+  final images = scan?.byCategory[FileCategory.images] ?? const <FileItem>[];
   final cache = await _loadCache();
   final out = <String, PhotoMeta>{};
   final todo = <IndexInput>[];

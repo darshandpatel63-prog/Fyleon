@@ -216,6 +216,10 @@ Done:
 ## Session 25: Music v1 + Voice Recorder v1 + home-screen widgets (Videos, Gallery, Music, Voice Recorder) - code written, NOT compiled
 Owner asked (Gujlish): read the zip + `Fyleon-Music-Audio-System-Blueprint.md`, start the music features phase by phase, and add 4 home-screen widgets (Video, Gallery, Music, Voice recording), each with the Fyleon logo, tap = that feature opens directly; the existing GPS Camera widget must stay as it is.
 The blueprint is now in the repo as `MUSIC_AUDIO_BLUEPRINT.md`; the phase split + decisions are in **`MUSIC_PLAN.md`** (read it before the next music session).
+### Build #66 result (owner's screenshot) and fix
+- Android Build #66 failed: `lib/features/gallery/photo_index.dart:144` used `scan.byCategory` on a nullable `ScanResult?` (code from the Gallery sessions, never compiled before). Fixed with `scan?.byCategory`. That same error also stops `test/session23_test.dart` from loading = the "1 failed" of "251 tests passed, 1 failed" (very likely; if a test still fails after this fix, send the name of the failing test from the "flutter test" step log).
+- No error was reported in the new Music / Recorder / widget code (the compiler printed only the photo_index error). `record_android` prints a harmless warning about the Kotlin Gradle Plugin (future Flutter versions); watch for a newer `record` release.
+- Settings > Permissions now lists **Microphone** (`RECORD_AUDIO`, switch like the others).
 ### What is new
 - **Widgets (4)**: `tool/templates/widgets/` (`FyleonShortcutWidgets.kt` = base class + `VideoWidget`, `GalleryWidget`, `MusicWidget`, `RecorderWidget`; 2 layouts small / wide; gradient backgrounds; picker preview cards; strings) copied by new `patch_widgets()` in `tool/patch_android.py` (receivers in the manifest, `RECORD_AUDIO`, microphone `required=false`). Pictures made by `tool/make_widget_assets.py` (Fyleon logo inside each symbol; also `assets/icon/widget_*.png`). One tap = `MainActivity` action -> `fyleonRouteForAction()` -> `takeRoute` -> `home_screen._checkRoute()` opens VideoLibrary / Gallery / MusicLibrary / Recorder (cold start and running app). **GPS Camera widget files untouched** (its action now goes through the same route function; behaviour identical). `patch_android.py` was run twice on the real android/ folder: idempotent, manifest well-formed, all 5 receivers present.
 - **Home widgets screen** (Files > Categories > "Home widgets"): five cards with "Add" = `AppWidgetManager.requestPinAppWidget` (new native `pinWidget(name)`); fallback text for launchers that refuse.
@@ -234,7 +238,7 @@ The blueprint is now in the repo as `MUSIC_AUDIO_BLUEPRINT.md`; the phase split 
 - Widgets only show a picture; they cannot show live data. Pinning from inside the app needs Android 8+ and a launcher that supports it.
 - The centre media tile never shows an ad (cover or default art only); native ad in the centre = M8.
 ### Next steps (session 25 view)
-1. Android Build (debug) with this ZIP; paste the failing log part if any (new packages: `record`).
+1. Android Build (debug) with this ZIP (the build #66 error is fixed); paste the failing log part if any.
 2. Phone test = "Device test list" in MUSIC_PLAN.md (music, recorder, widgets x5). Screenshots of anything wrong.
 3. Then M0 capability contract + M3 equalizer (or M2 engine foundations) - owner decides; see MUSIC_PLAN.md.
 
