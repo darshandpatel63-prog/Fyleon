@@ -25,10 +25,13 @@ import 'music_prefs.dart';
 /// Seek bar, buttons and banner are PINNED at the bottom; only the middle part scrolls, so no ad can ever cover a control.
 /// Music keeps playing when this screen is closed (the library shows a mini player).
 class MusicPlayerScreen extends ConsumerStatefulWidget {
-  const MusicPlayerScreen({super.key, required this.songs, required this.index});
+  const MusicPlayerScreen({super.key, required this.songs, required this.index, this.startAt});
 
   final List<FileItem> songs;
   final int index;
+
+  /// Where to start in the first song ("Continue" after a restart).
+  final Duration? startAt;
 
   @override
   ConsumerState<MusicPlayerScreen> createState() => _MusicPlayerScreenState();
@@ -46,6 +49,9 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
   Timer? _sleep;
   bool _sleepAfterTrack = false;
   String? _sleepNote;
+  AbLoop _ab = AbLoop.none;
+  StreamSubscription<Duration>? _posSub;
+  Timer? _saveTimer;
 
   FileItem get _item => widget.songs[_current.clamp(0, widget.songs.length - 1)];
 
@@ -63,13 +69,18 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
       final engine = AudioEngine.instance;
       final same = listEquals(engine.queuePaths, paths) && _p.currentIndex == widget.index && _p.audioSource != null;
       if (!same) {
-        await engine.loadQueue([for (final s in widget.songs) QueueSong(path: s.path, title: titleFromFileName(s.name))], widget.index);
+        await engine.loadQueue([for (final s in widget.songs) QueueSong(path: s.path, title: titleFromFileName(s.name))], widget.index, start: widget.startAt);
         unawaited(_p.play());
       }
       if (!mounted) return;
       _current = _p.currentIndex ?? widget.index;
       _speed = _p.speed;
       unawaited(AudioEngine.instance.applyEq(ref.read(eqProvider)));
+      _posSub = _p.positionStream.listen((pos) {
+        final to = _ab.seekTarget(pos);
+        if (to != null) _p.seek(to);
+      });
+      _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _saveQueue());
       setState(() => _ready = true);
       _onSong(_current, count: !same);
       _indexSub = _p.currentIndexStream.listen((i) {
@@ -79,7 +90,10 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
           _sleepNote = null;
           _p.pause();
         }
-        setState(() => _current = i);
+        setState(() {
+          _current = i;
+          _ab = AbLoop.none;
+        });
         _onSong(i, count: true);
       });
     } catch (e) {
@@ -104,6 +118,9 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _saveQueue();
+    _posSub?.cancel();
+    _saveTimer?.cancel();
     _indexSub?.cancel();
     _sleep?.cancel();
     // the song keeps playing: the player screen is only a view of the shared engine
@@ -111,6 +128,18 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
   }
 
   // ------------------------------------------------------------------ actions
+
+  /// Remembers where the music is (queue, song, position) so Fyleon can offer "Continue" after a restart.
+  void _saveQueue() {
+    if (!_ready || widget.songs.isEmpty) return;
+    try {
+      ref.read(savedQueueProvider.notifier).save(SavedQueue(
+            paths: [for (final s in widget.songs) s.path],
+            index: _p.currentIndex ?? _current,
+            positionMs: _p.position.inMilliseconds,
+          ));
+    } catch (_) {}
+  }
 
   void _toggle(PlayerState? st) {
     if (st?.processingState == ProcessingState.completed) {
@@ -147,7 +176,8 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
   void _showInfo() {
     final now = DateTime.now();
     final rec = ref.read(musicStatsProvider).of(_item.path);
-    final added = addedTimeOf(_item, rec, now);
+    final storeMs = ref.read(mediaDatesProvider).valueOrNull?[_item.path];
+    final added = addedTimeOf(_item, rec, now, storeMs: storeMs);
     final t = _tags;
     final rows = <(String, String)>[
       ('File name', _item.name),
@@ -346,6 +376,26 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
                     icon: const Icon(Icons.forward_10_rounded),
                     onPressed: () => _p.seek(seekBy(_p.position, 10, _p.duration ?? Duration.zero)),
                   ),
+                ],
+              ),
+              // A-B repeat: loop a part of the song (Session 27)
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  ActionChip(
+                    avatar: const Icon(Icons.flag_rounded, size: 16),
+                    label: const Text('A'),
+                    onPressed: () => setState(() => _ab = _ab.setA(_p.position)),
+                  ),
+                  const SizedBox(width: 6),
+                  ActionChip(
+                    avatar: const Icon(Icons.flag_outlined, size: 16),
+                    label: const Text('B'),
+                    onPressed: () => setState(() => _ab = _ab.setB(_p.position)),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(_ab.label(), style: TextStyle(fontSize: 12.5, color: _ab.active ? scheme.primary : scheme.onSurfaceVariant, fontWeight: _ab.active ? FontWeight.w700 : FontWeight.w400)),
+                  if (_ab.a != null) IconButton(tooltip: 'Clear A-B', visualDensity: VisualDensity.compact, icon: const Icon(Icons.close_rounded, size: 18), onPressed: () => setState(() => _ab = AbLoop.none)),
                 ],
               ),
               // shuffle - previous - speed - next - repeat

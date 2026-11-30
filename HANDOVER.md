@@ -1,6 +1,6 @@
 # HANDOVER (read this first in every new chat)
 
-Last updated: 2026-11-29, end of session 26 (equalizer + capability contract on top of 25; 25 (Music v1 + Voice Recorder v1 + 4 home-screen widgets; 24 = Gallery finish: ads, Trash button in the viewer, date taken, Places; 23 = Gallery part 3 + build fix; 22 = Gallery part 2: editor undo/redo, compare, exposure/warmth/sharpen/vignette; 21 = Gallery v1 part 1: timeline, albums, EXIF info, clean share; 20 = GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
+Last updated: 2026-11-30, end of session 27 (M2 first part: media-database dates, Continue bar, A-B repeat; 26 = equalizer + capability contract on top of 25; 25 (Music v1 + Voice Recorder v1 + 4 home-screen widgets; 24 = Gallery finish: ads, Trash button in the viewer, date taken, Places; 23 = Gallery part 3 + build fix; 22 = Gallery part 2: editor undo/redo, compare, exposure/warmth/sharpen/vignette; 21 = Gallery v1 part 1: timeline, albums, EXIF info, clean share; 20 = GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
 
 ## Rules for the next session
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
@@ -212,6 +212,19 @@ Done:
 - Tests: `test/session8_test.dart` (toolbar layout, crop math, rotate/crop with the image package, apps filter, Dash helpers, loopback
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
+
+## Session 27: M2 first part - real dates, "Continue", A-B repeat - code written, NOT compiled
+Owner said "Start" again, so the next music phase (M2 engine foundations) was started. Nothing from builds #67+ was reported yet; fix any compile error from session 25 / 26 first if the next log shows one.
+- **Real "added" date**: native `audioDates` (MediaStore DATE_ADDED, path -> ms) in `MainActivity.kt`, `NativeBridge.audioDates()`, `mediaDatesProvider`. `addedTimeOf(..., storeMs:)` order: Fyleon time (recording / import) > media database > file-system time; new `TimeSource.mediaStore` with its own label; bad times (before 2000 / future) are ignored. `Song.storeAddedMs`; library, grouping, sorting and the details sheet use it. If Android refuses the query (no media access) the map is empty and the old file-time rule applies.
+- **Continue after restart**: `SavedQueue` (pure) + `savedQueueProvider`; the player saves queue / song / position every 5 s and on close; the library shows a "Continue" bar (with Forget) when nothing is loaded; tapping it reopens the queue at the saved second (`MusicPlayerScreen(startAt:)`). Songs that no longer exist are dropped; a long queue is trimmed to 600 around the current song.
+- **A-B repeat**: `AbLoop` (pure) + A / B chips and a Clear button in the player; resets when the song changes.
+- Tests: `test/session27_test.dart` (date order and bad values, grouping by media-database time, saved queue round trip / missing songs / trimming, A-B rules, native file check). Not run.
+- Honest limits: the position is saved only while the player screen is open (not while music plays with the screen closed); crossfade does not exist in just_audio (needs a second player or native engine); lock-screen cover picture still missing; gapless depends on the files (ExoPlayer does it for most MP3 / AAC with proper tags).
+- Risks: Kotlin `contentResolver.query(...)?.use { }` block; `Text.rich` / `ActionChip` usage in the player.
+### Next steps (session 27 view)
+1. Android Build with this ZIP; send the failing part of the log if any.
+2. Phone test: Continue bar after force-closing, A-B loop, dates ("Added" in the details sheet should say "Android media database"), plus the earlier lists.
+3. Next phase to choose: M4 audio editor, M5b recorder service, or the rest of M2 / M3 (video equalizer, lock-screen cover, user presets).
 
 ## Session 26: capability contract (M0) + equalizer (M3 first part) - code written, NOT compiled
 Owner said "Start" after build #66 was fixed, so the next music phases were started (M0 + M3, as proposed).

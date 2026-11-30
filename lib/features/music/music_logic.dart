@@ -7,7 +7,7 @@ import '../files/domain/file_item.dart';
 /// Pure Music logic (Session 25, unit tested): dates, grouping, sorting, search, play history.
 
 /// Where a time stamp comes from. Blueprint 13.1: never present a guess as a fact.
-enum TimeSource { fyleonRecording, fyleonImport, fileSystem, unknown }
+enum TimeSource { fyleonRecording, fyleonImport, mediaStore, fileSystem, unknown }
 
 const musicSpeeds = <double>[0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
 
@@ -128,23 +128,27 @@ class MusicStats {
   }
 }
 
-/// The time to show as "added". A Fyleon time (recording / import) wins; otherwise the file's own time on the phone
-/// (honest label: file system). A time in the future or before 2000 is treated as unknown, never invented.
-({DateTime? time, TimeSource source}) addedTimeOf(FileItem item, MusicRecord? rec, DateTime now) {
+/// The time to show as "added". Order: a Fyleon time (recording / import) > the Android media database (DATE_ADDED) >
+/// the file's own time on the phone. A time in the future or before 2000 is treated as unknown, never invented.
+({DateTime? time, TimeSource source}) addedTimeOf(FileItem item, MusicRecord? rec, DateTime now, {int? storeMs}) {
+  bool ok(DateTime t) => t.year >= 2000 && !t.isAfter(now.add(const Duration(days: 1)));
   final a = rec?.addedAtMs;
   if (a != null && (rec!.source == TimeSource.fyleonRecording || rec.source == TimeSource.fyleonImport)) {
     return (time: DateTime.fromMillisecondsSinceEpoch(a), source: rec.source);
   }
-  final t = item.added;
-  if (t.year >= 2000 && !t.isAfter(now.add(const Duration(days: 1)))) return (time: t, source: TimeSource.fileSystem);
-  final m = item.modified;
-  if (m.year >= 2000 && !m.isAfter(now.add(const Duration(days: 1)))) return (time: m, source: TimeSource.fileSystem);
+  if (storeMs != null && storeMs > 0) {
+    final t = DateTime.fromMillisecondsSinceEpoch(storeMs);
+    if (ok(t)) return (time: t, source: TimeSource.mediaStore);
+  }
+  if (ok(item.added)) return (time: item.added, source: TimeSource.fileSystem);
+  if (ok(item.modified)) return (time: item.modified, source: TimeSource.fileSystem);
   return (time: null, source: TimeSource.unknown);
 }
 
 String sourceLabel(TimeSource s) => switch (s) {
       TimeSource.fyleonRecording => 'Recorded in Fyleon',
       TimeSource.fyleonImport => 'Added to Fyleon',
+      TimeSource.mediaStore => 'Added to this phone (Android media database)',
       TimeSource.fileSystem => 'File time on this phone',
       TimeSource.unknown => 'Unknown',
     };
@@ -164,7 +168,7 @@ String musicSortLabel(MusicSort s) => switch (s) {
 
 /// A song of the library: the file, its optional tags (filled lazily) and its history.
 class Song {
-  const Song(this.item, {this.title, this.artist, this.album, this.record});
+  const Song(this.item, {this.title, this.artist, this.album, this.record, this.storeAddedMs});
 
   final FileItem item;
   final String? title;
@@ -172,16 +176,19 @@ class Song {
   final String? album;
   final MusicRecord? record;
 
+  /// DATE_ADDED from the Android media database in milliseconds (null = not known).
+  final int? storeAddedMs;
+
   String get displayTitle => title ?? titleFromFileName(item.name);
   String get folder => p.basename(p.dirname(item.path));
 
   Song copyWith({String? title, String? artist, String? album, MusicRecord? record}) =>
-      Song(item, title: title ?? this.title, artist: artist ?? this.artist, album: album ?? this.album, record: record ?? this.record);
+      Song(item, title: title ?? this.title, artist: artist ?? this.artist, album: album ?? this.album, record: record ?? this.record, storeAddedMs: storeAddedMs);
 }
 
 List<Song> sortSongs(Iterable<Song> songs, MusicSort sort, DateTime now) {
   final list = songs.toList();
-  int ms(Song s) => addedTimeOf(s.item, s.record, now).time?.millisecondsSinceEpoch ?? 0;
+  int ms(Song s) => addedTimeOf(s.item, s.record, now, storeMs: s.storeAddedMs).time?.millisecondsSinceEpoch ?? 0;
   int cmpTitle(Song a, Song b) => a.displayTitle.toLowerCase().compareTo(b.displayTitle.toLowerCase());
   switch (sort) {
     case MusicSort.recentlyAdded:
@@ -225,7 +232,7 @@ List<DayGroup> groupSongsByDay(Iterable<Song> songs, DateTime now) {
   final unknown = <Song>[];
   final sorted = sortSongs(songs, MusicSort.recentlyAdded, now);
   for (final s in sorted) {
-    final t = addedTimeOf(s.item, s.record, now).time;
+    final t = addedTimeOf(s.item, s.record, now, storeMs: s.storeAddedMs).time;
     if (t == null) {
       unknown.add(s);
       continue;
@@ -303,4 +310,74 @@ int playerNativeSlots({required double height, required int configuredMax}) {
   if (height < 640) return 0;
   if (height < 900) return 1;
   return cap;
+}
+
+
+/// Session 27: where the music stopped, so Fyleon can offer "Continue" after a restart. Pure (unit tested).
+class SavedQueue {
+  const SavedQueue({required this.paths, required this.index, this.positionMs = 0});
+
+  final List<String> paths;
+  final int index;
+  final int positionMs;
+
+  String get currentPath => paths[index.clamp(0, paths.length - 1)];
+
+  String encode() => jsonEncode({'p': paths, 'i': index, 't': positionMs});
+
+  static SavedQueue? decode(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final j = jsonDecode(raw);
+      if (j is! Map || j['p'] is! List) return null;
+      final paths = [for (final v in j['p'] as List) if (v is String && v.isNotEmpty) v];
+      if (paths.isEmpty) return null;
+      final i = j['i'] is num ? (j['i'] as num).toInt() : 0;
+      final t = j['t'] is num ? (j['t'] as num).toInt() : 0;
+      return SavedQueue(paths: paths, index: i.clamp(0, paths.length - 1), positionMs: t < 0 ? 0 : t);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Keeps only songs that still exist. If the song that was playing is gone, the position is dropped and the queue
+  /// starts at the song now at that place. null = nothing left.
+  SavedQueue? onlyExisting(bool Function(String path) exists) {
+    final current = currentPath;
+    final kept = [for (final x in paths) if (exists(x)) x];
+    if (kept.isEmpty) return null;
+    final at = kept.indexOf(current);
+    if (at >= 0) return SavedQueue(paths: kept, index: at, positionMs: positionMs);
+    return SavedQueue(paths: kept, index: index.clamp(0, kept.length - 1), positionMs: 0);
+  }
+
+  /// A queue is saved as at most [max] songs around the current one (a folder with thousands of songs stays small).
+  SavedQueue trimmed({int max = 600}) {
+    if (paths.length <= max) return this;
+    final from = (index - max ~/ 2).clamp(0, paths.length - max);
+    return SavedQueue(paths: paths.sublist(from, from + max), index: index - from, positionMs: positionMs);
+  }
+}
+
+/// A-B repeat: loops the part of a song between two points (Session 27).
+class AbLoop {
+  const AbLoop({this.a, this.b});
+
+  final Duration? a;
+  final Duration? b;
+
+  bool get active => a != null && b != null && b! > a!;
+
+  /// Setting A removes B if B is not after the new A.
+  AbLoop setA(Duration p) => AbLoop(a: p, b: (b != null && b! > p) ? b : null);
+
+  /// B only counts when A is set and B is later than A (at least one second).
+  AbLoop setB(Duration p) => (a != null && p >= a! + const Duration(seconds: 1)) ? AbLoop(a: a, b: p) : this;
+
+  static const none = AbLoop();
+
+  /// Where to jump when the song has reached B; null = keep playing.
+  Duration? seekTarget(Duration position) => active && position >= b! ? a : null;
+
+  String label() => a == null ? 'A-B repeat' : (b == null ? 'A ${clock(a!)}' : 'A ${clock(a!)} - B ${clock(b!)}');
 }

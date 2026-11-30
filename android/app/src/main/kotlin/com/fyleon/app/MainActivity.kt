@@ -414,6 +414,7 @@ class MainActivity : AudioServiceActivity() {
                     }
                 }
                 // ---- Session 25: music ----
+                "audioDates" -> audioDates(result)
                 "audioInfo" -> audioInfo(call.argument<String>("path"), result)
                 "audioArt" -> audioArt(call.argument<String>("path"), call.argument<Int>("maxSize") ?: 600, result)
                 "videoThumb" -> videoThumb(call.argument<String>("path"), call.argument<Int>("width") ?: 320, result)
@@ -1076,6 +1077,27 @@ class MainActivity : AudioServiceActivity() {
                     ex.release()
                 } catch (e: Exception) {
                 }
+            }
+            runOnUiThread { result.success(out) }
+        }
+    }
+
+    /** Session 27: DATE_ADDED of every song in the Android media database (path -> milliseconds). Empty when Android does not allow the query. */
+    private fun audioDates(result: MethodChannel.Result) {
+        infoPool.execute {
+            val out = HashMap<String, Long>()
+            try {
+                val projection = arrayOf(android.provider.MediaStore.Audio.Media.DATA, android.provider.MediaStore.Audio.Media.DATE_ADDED)
+                contentResolver.query(android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, null, null, null)?.use { c ->
+                    val di = c.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.DATA)
+                    val ai = c.getColumnIndexOrThrow(android.provider.MediaStore.Audio.Media.DATE_ADDED)
+                    while (c.moveToNext()) {
+                        val path = c.getString(di)
+                        val sec = c.getLong(ai)
+                        if (path != null && sec > 0) out[path] = sec * 1000L
+                    }
+                }
+            } catch (e: Throwable) {
             }
             runOnUiThread { result.success(out) }
         }

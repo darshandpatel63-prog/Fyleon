@@ -172,3 +172,4 @@ macOS Finder, Linux file managers. Own UI and names; nothing copied.)
 - Planned (see MUSIC_PLAN.md): equalizer + presets, audio editor (trim / merge / mix / convert), recorder service, offline voice enhancement, spatial sound, export screens with ads.
 
 - Equalizer (session 26, music player): off by default, 8 presets, per-band sliders, volume boost up to +6 dB, uses the phone's own equalizer; one-time notice on slower phones. Not in the video player yet.
+- Music (session 27): real "added" date from the Android media database, "Continue" bar after a restart, A-B repeat in the player.

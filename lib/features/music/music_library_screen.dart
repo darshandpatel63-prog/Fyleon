@@ -72,13 +72,13 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with Si
         if (!_selected.add(path)) _selected.remove(path);
       });
 
-  List<Song> _songs(List<FileItem> items, MusicStats stats) {
+  List<Song> _songs(List<FileItem> items, MusicStats stats, Map<String, int> dates) {
     return [
       for (final it in items)
         if (!_gone.contains(it.path))
           () {
             final t = MusicMetaCache.instance.tagsNow(it.path);
-            return Song(it, title: t?.title, artist: t?.artist, album: t?.album, record: stats.of(it.path));
+            return Song(it, title: t?.title, artist: t?.artist, album: t?.album, record: stats.of(it.path), storeAddedMs: dates[it.path]);
           }(),
     ];
   }
@@ -173,7 +173,8 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with Si
     final stats = ref.watch(musicStatsProvider);
     final favs = ref.watch(favoritesProvider);
     final remote = ref.watch(remoteSettingsProvider);
-    final all = _songs(scan.valueOrNull?.byCategory[FileCategory.audio] ?? const [], stats);
+    final dates = ref.watch(mediaDatesProvider).valueOrNull ?? const <String, int>{};
+    final all = _songs(scan.valueOrNull?.byCategory[FileCategory.audio] ?? const [], stats, dates);
     final selecting = _selected.isNotEmpty;
 
     return PopScope(
@@ -379,7 +380,7 @@ class _SongTileState extends State<_SongTile> {
     final s = widget.song;
     final t = _tags;
     final title = t?.title ?? s.displayTitle;
-    final added = addedTimeOf(s.item, s.record, widget.now);
+    final added = addedTimeOf(s.item, s.record, widget.now, storeMs: s.storeAddedMs);
     final when = widget.showWhen ? dateTimeLabel(added.time, widget.now) : (added.time == null ? 'Date unavailable' : timeLabel(added.time!));
     final line2 = [
       if (t?.artist != null) t!.artist!,
@@ -421,7 +422,9 @@ class _MiniPlayer extends ConsumerWidget {
       builder: (context, snap) {
         final i = snap.data;
         final paths = engine.queuePaths;
-        if (i == null || i < 0 || i >= paths.length || player.audioSource == null || player.processingState == ProcessingState.idle) return const SizedBox.shrink();
+        if (i == null || i < 0 || i >= paths.length || player.audioSource == null || player.processingState == ProcessingState.idle) {
+          return const _ResumeBar();
+        }
         final path = paths[i];
         final scheme = Theme.of(context).colorScheme;
         return Material(
@@ -465,6 +468,53 @@ class _MiniPlayer extends ConsumerWidget {
           ),
         );
       },
+    );
+  }
+}
+
+
+/// "Continue" bar: shown when nothing is loaded but the music stopped somewhere last time (Session 27).
+class _ResumeBar extends ConsumerWidget {
+  const _ResumeBar();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final saved = ref.watch(savedQueueProvider);
+    if (saved == null) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    final title = MusicMetaCache.instance.tagsNow(saved.currentPath)?.title ?? titleFromFileName(p.basename(saved.currentPath));
+    return Material(
+      color: scheme.tertiaryContainer,
+      child: InkWell(
+        onTap: () {
+          final items = [for (final q in saved.paths) FileItem.tryFromPath(q)].whereType<FileItem>().toList();
+          final idx = items.indexWhere((f) => f.path == saved.currentPath);
+          if (idx < 0) return;
+          Navigator.of(context).push(fadeSlideRoute(MusicPlayerScreen(songs: items, index: idx, startAt: Duration(milliseconds: saved.positionMs))));
+        },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+          child: Row(
+            children: [
+              Icon(Icons.history_rounded, color: scheme.onTertiaryContainer),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: 'Continue  ', style: TextStyle(color: scheme.onTertiaryContainer.withValues(alpha: 0.75))),
+                    TextSpan(text: title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                    if (saved.positionMs > 1000) TextSpan(text: '  ${clock(Duration(milliseconds: saved.positionMs))}'),
+                  ]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const Icon(Icons.play_arrow_rounded),
+              IconButton(tooltip: 'Forget', icon: const Icon(Icons.close_rounded), onPressed: () => ref.read(savedQueueProvider.notifier).clear()),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

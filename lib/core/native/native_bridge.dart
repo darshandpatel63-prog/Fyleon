@@ -588,6 +588,18 @@ class NativeBridge {
     }
   }
 
+  /// Session 27: DATE_ADDED of every song in the Android media database (path -> milliseconds). Empty = not available.
+  Future<Map<String, int>> audioDates() async {
+    if (!isAndroid) return const {};
+    try {
+      final r = await _channel.invokeMethod<Map<Object?, Object?>>('audioDates');
+      if (r == null) return const {};
+      return {for (final e in r.entries) if (e.key is String && e.value is num) e.key as String: (e.value as num).toInt()};
+    } catch (_) {
+      return const {};
+    }
+  }
+
   /// Session 25: title / artist / album and technical facts of an audio file (MediaMetadataRetriever + MediaExtractor).
   Future<AudioTags?> audioInfo(String path) async {
     if (!isAndroid) return null;

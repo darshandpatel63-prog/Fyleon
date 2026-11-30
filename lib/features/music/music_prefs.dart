@@ -87,3 +87,30 @@ bool songExists(String path) {
     return false;
   }
 }
+
+
+/// Session 27: DATE_ADDED of the songs from the Android media database (empty when Android does not allow it).
+final mediaDatesProvider = FutureProvider<Map<String, int>>((ref) => NativeBridge.instance.audioDates());
+
+/// Session 27: where the music stopped (saved on this phone), offered as "Continue" after a restart.
+class SavedQueueNotifier extends Notifier<SavedQueue?> {
+  static const _key = 'music_saved_queue_v1';
+
+  @override
+  SavedQueue? build() {
+    final q = SavedQueue.decode(ref.read(sharedPrefsProvider).getString(_key));
+    return q?.onlyExisting(songExists);
+  }
+
+  Future<void> save(SavedQueue q) {
+    state = q.trimmed();
+    return ref.read(sharedPrefsProvider).setString(_key, state!.encode());
+  }
+
+  Future<void> clear() {
+    state = null;
+    return ref.read(sharedPrefsProvider).remove(_key);
+  }
+}
+
+final savedQueueProvider = NotifierProvider<SavedQueueNotifier, SavedQueue?>(SavedQueueNotifier.new);
