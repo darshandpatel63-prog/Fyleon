@@ -170,3 +170,5 @@ macOS Finder, Linux file managers. Own UI and names; nothing copied.)
 - Voice Recorder v1: record / pause / resume / stop / discard, level meter, 4 quality profiles (only what the phone supports), recordings list with the real recording time, saved in Recordings/Fyleon. Pauses when the app is left (service + notification later).
 - Home widgets (Android): Videos, Gallery, Music, Voice Recorder, plus the GPS Camera widget. Each shows the Fyleon logo; one tap opens that feature directly. Files > Home widgets has an Add button for each.
 - Planned (see MUSIC_PLAN.md): equalizer + presets, audio editor (trim / merge / mix / convert), recorder service, offline voice enhancement, spatial sound, export screens with ads.
+
+- Equalizer (session 26, music player): off by default, 8 presets, per-band sliders, volume boost up to +6 dB, uses the phone's own equalizer; one-time notice on slower phones. Not in the video player yet.

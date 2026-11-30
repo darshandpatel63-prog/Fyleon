@@ -1,6 +1,6 @@
 # HANDOVER (read this first in every new chat)
 
-Last updated: 2026-11-29, end of session 25 (Music v1 + Voice Recorder v1 + 4 home-screen widgets; 24 = Gallery finish: ads, Trash button in the viewer, date taken, Places; 23 = Gallery part 3 + build fix; 22 = Gallery part 2: editor undo/redo, compare, exposure/warmth/sharpen/vignette; 21 = Gallery v1 part 1: timeline, albums, EXIF info, clean share; 20 = GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
+Last updated: 2026-11-29, end of session 26 (equalizer + capability contract on top of 25; 25 (Music v1 + Voice Recorder v1 + 4 home-screen widgets; 24 = Gallery finish: ads, Trash button in the viewer, date taken, Places; 23 = Gallery part 3 + build fix; 22 = Gallery part 2: editor undo/redo, compare, exposure/warmth/sharpen/vignette; 21 = Gallery v1 part 1: timeline, albums, EXIF info, clean share; 20 = GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
 
 ## Rules for the next session
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
@@ -212,6 +212,17 @@ Done:
 - Tests: `test/session8_test.dart` (toolbar layout, crop math, rotate/crop with the image package, apps filter, Dash helpers, loopback
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
+
+## Session 26: capability contract (M0) + equalizer (M3 first part) - code written, NOT compiled
+Owner said "Start" after build #66 was fixed, so the next music phases were started (M0 + M3, as proposed).
+- **Capability contract**: `lib/core/capability/capability.dart` (pure): `DeviceFacts` (RAM, low-RAM flag, Android version, cores) -> `DeviceTier` low / mid / high (unknown stays mid), `AudioFeature`, `FeatureState`, `lowPerformanceMessage()`. Native `deviceInfo` in `MainActivity.kt`, `NativeBridge.deviceFacts()`.
+- **Equalizer**: `AudioEngine` player now has `AudioPipeline(androidAudioEffects: [AndroidLoudnessEnhancer, AndroidEqualizer])`; `applyEq()`, `eqBands()`. `lib/features/music/eq_logic.dart` (pure: 8 presets as 5 reference points stretched over the phone's real bands, `EqSettings` saved as JSON), `eq_sheet.dart` (panel: switch, preset chips, band sliders = Custom, volume boost 0-6 dB, Reset; a one-time "OK, Continue" dialog on slower phones). Button in the music player toolbar; settings applied when the player opens. OFF by default.
+- Tests: `test/session26_test.dart` (tiers, facts, messages, preset maths incl. interpolation and limits, settings round trip, custom-vs-band-count fallback, labels, native file checks). Not run (no Dart SDK in the chat).
+- Honest: the equalizer is the phone's own effect (band count and limits differ per phone; a few phones give no equalizer at all, the panel then says so). No limiter, so boost is capped at 6 dB. Not in the video player yet (video uses `FxChain` in Media3Engine.kt; sharing the same settings = next step). The effect panel needs a song loaded first.
+- Risks for the first build: `AudioPipeline` / `AndroidEqualizer` / `AndroidLoudnessEnhancer` API names in just_audio 0.10.x (`parameters`, `bands`, `setGain`, `setTargetGain`, `setEnabled`), `ActivityManager.isLowRamDevice` Kotlin property.
+### Next steps (session 26 view)
+1. Android Build with this ZIP; send the failing part if any. Then phone test: equalizer on / off, presets, sliders, boost; the Music / Recorder / widget list from session 25.
+2. Next phase to choose: M2 engine foundations (queue persistence, MediaStore dates, gapless, A-B) or M4 audio editor or M5b recorder service.
 
 ## Session 25: Music v1 + Voice Recorder v1 + home-screen widgets (Videos, Gallery, Music, Voice Recorder) - code written, NOT compiled
 Owner asked (Gujlish): read the zip + `Fyleon-Music-Audio-System-Blueprint.md`, start the music features phase by phase, and add 4 home-screen widgets (Video, Gallery, Music, Voice recording), each with the Fyleon logo, tap = that feature opens directly; the existing GPS Camera widget must stay as it is.

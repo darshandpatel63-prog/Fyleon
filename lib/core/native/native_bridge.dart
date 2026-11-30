@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../capability/capability.dart';
 import '../utils/platform_utils.dart';
 
 class StorageInfo {
@@ -573,6 +574,17 @@ class NativeBridge {
       return r == null ? null : VideoInfo.fromMap(r);
     } catch (_) {
       return null;
+    }
+  }
+
+  /// Session 26: RAM, low-RAM flag, Android version and cores for the capability contract. Unknown facts = tier "mid".
+  Future<DeviceFacts> deviceFacts() async {
+    if (!isAndroid) return const DeviceFacts();
+    try {
+      final r = await _channel.invokeMethod<Map<Object?, Object?>>('deviceInfo');
+      return r == null ? const DeviceFacts() : DeviceFacts.fromMap(r);
+    } catch (_) {
+      return const DeviceFacts();
     }
   }
 

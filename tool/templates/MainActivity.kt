@@ -395,6 +395,24 @@ class MainActivity : AudioServiceActivity() {
                 }
                 // ---- video player ----
                 "videoInfo" -> videoInfo(call.argument<String>("path"), result)
+                // Session 26: facts for the capability contract (RAM, low-RAM flag, Android version, cores)
+                "deviceInfo" -> {
+                    try {
+                        val am = getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+                        val mi = android.app.ActivityManager.MemoryInfo()
+                        am.getMemoryInfo(mi)
+                        result.success(
+                            hashMapOf<String, Any>(
+                                "ramMb" to (mi.totalMem / (1024L * 1024L)).toInt(),
+                                "lowRam" to am.isLowRamDevice,
+                                "sdk" to Build.VERSION.SDK_INT,
+                                "cores" to Runtime.getRuntime().availableProcessors(),
+                            ),
+                        )
+                    } catch (e: Throwable) {
+                        result.success(null)
+                    }
+                }
                 // ---- Session 25: music ----
                 "audioInfo" -> audioInfo(call.argument<String>("path"), result)
                 "audioArt" -> audioArt(call.argument<String>("path"), call.argument<Int>("maxSize") ?: 600, result)

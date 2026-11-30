@@ -15,6 +15,7 @@ import '../files/application/collections_providers.dart';
 import '../files/domain/file_item.dart';
 import '../viewer/audio_engine.dart';
 import '../viewer/viewer_prefs.dart';
+import 'eq_sheet.dart';
 import 'music_logic.dart';
 import 'music_prefs.dart';
 
@@ -68,6 +69,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
       if (!mounted) return;
       _current = _p.currentIndex ?? widget.index;
       _speed = _p.speed;
+      unawaited(AudioEngine.instance.applyEq(ref.read(eqProvider)));
       setState(() => _ready = true);
       _onSong(_current, count: !same);
       _indexSub = _p.currentIndexStream.listen((i) {
@@ -214,6 +216,11 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
             icon: Icon(fav ? Icons.favorite_rounded : Icons.favorite_border_rounded, color: fav ? Colors.redAccent : null),
             onPressed: () => ref.read(favoritesProvider.notifier).toggle(_item.path),
           ),
+          IconButton(
+            tooltip: 'Equalizer',
+            icon: Icon(Icons.equalizer_rounded, color: ref.watch(eqProvider).enabled ? scheme.primary : null),
+            onPressed: () => showEqSheet(context),
+          ),
           IconButton(tooltip: 'Share', icon: const Icon(Icons.share_rounded), onPressed: _share),
           IconButton(tooltip: 'Details', icon: const Icon(Icons.info_outline_rounded), onPressed: _showInfo),
           PopupMenuButton<int>(
@@ -301,7 +308,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
                         child: Slider(
                           min: 0,
                           max: total.toDouble(),
-                          value: shown.clamp(0, total.toDouble()),
+                          value: shown.clamp(0, total.toDouble()).toDouble(),
                           onChanged: (x) => setState(() => _drag = x),
                           onChangeEnd: (x) {
                             _p.seek(Duration(milliseconds: x.round()));

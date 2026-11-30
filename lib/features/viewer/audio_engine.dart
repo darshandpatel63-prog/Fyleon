@@ -4,6 +4,7 @@ import 'package:just_audio_background/just_audio_background.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../core/utils/platform_utils.dart';
+import '../music/eq_logic.dart';
 
 /// One song of a queue (Session 25).
 class QueueSong {
@@ -14,6 +15,15 @@ class QueueSong {
   final String? artist;
   final String? album;
   final Duration? duration;
+}
+
+/// Band centre frequencies and limits of the phone's equalizer.
+class EqBands {
+  const EqBands(this.centerHz, this.minDb, this.maxDb);
+
+  final List<double> centerHz;
+  final double minDb;
+  final double maxDb;
 }
 
 /// One shared audio player for the whole app. With `just_audio_background` it keeps playing when
@@ -45,7 +55,47 @@ class AudioEngine {
     }
   }
 
-  AudioPlayer get player => _player ??= AudioPlayer();
+  /// Session 26: the phone's own equalizer + loudness enhancer, attached to the player (both OFF until the owner switches them on).
+  final AndroidEqualizer equalizer = AndroidEqualizer();
+  final AndroidLoudnessEnhancer loudness = AndroidLoudnessEnhancer();
+
+  AudioPlayer get player => _player ??= AudioPlayer(
+        audioPipeline: isAndroid ? AudioPipeline(androidAudioEffects: [loudness, equalizer]) : null,
+      );
+
+  /// The bands this phone really has (null = no equalizer here, or no song loaded yet).
+  Future<EqBands?> eqBands() async {
+    if (!isAndroid) return null;
+    try {
+      final p = await equalizer.parameters;
+      return EqBands([for (final b in p.bands) b.centerFrequency], p.minDecibels, p.maxDecibels);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Sends the owner's equalizer + boost settings to the phone. Never throws (a phone without the effect just plays normally).
+  Future<void> applyEq(EqSettings s) async {
+    if (!isAndroid) return;
+    try {
+      await equalizer.setEnabled(s.enabled);
+      if (s.enabled) {
+        final p = await equalizer.parameters;
+        final gains = s.gains([for (final b in p.bands) b.centerFrequency], minDb: p.minDecibels, maxDb: p.maxDecibels);
+        for (var i = 0; i < p.bands.length && i < gains.length; i++) {
+          await p.bands[i].setGain(gains[i]);
+        }
+      }
+    } catch (e) {
+      debugPrint('Equalizer not available: $e');
+    }
+    try {
+      await loudness.setEnabled(s.boostDb > 0);
+      await loudness.setTargetGain(s.boostDb);
+    } catch (e) {
+      debugPrint('Volume boost not available: $e');
+    }
+  }
 
   /// Android 13+ needs this to show the playback notification (playback itself works without it).
   Future<void> ensureNotificationPermission() async {
