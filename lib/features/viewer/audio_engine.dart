@@ -118,6 +118,16 @@ class AudioEngine {
     queuePaths = [path];
   }
 
+  /// Session 28: plays only [start]..[end] of a file (preview in the audio editor). just_audio_background allows one player only,
+  /// so the preview uses the shared player; the library then shows no mini player for it.
+  Future<void> previewClip(String path, Duration start, Duration end) async {
+    final item = MediaItem(id: '$path#preview', title: 'Preview', album: 'Fyleon');
+    await player.setAudioSource(
+      ClippingAudioSource(child: AudioSource.uri(Uri.file(path), tag: item), start: start, end: end, tag: item),
+    );
+    queuePaths = const [];
+  }
+
   /// Session 25: the songs now loaded (paths), in play order. Used to avoid reloading when the player screen is opened again.
   List<String> queuePaths = const [];
 

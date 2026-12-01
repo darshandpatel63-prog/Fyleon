@@ -112,6 +112,16 @@ class MediaTrackInfo {
   }
 }
 
+/// Waveform of an audio file (Session 28): [peaks] = loudest value (0..1) of each slice, [peak] = loudest value of the whole file.
+class AudioPeaks {
+  const AudioPeaks(this.peaks, this.peak, this.sampleRate, this.channels);
+
+  final List<double> peaks;
+  final double peak;
+  final int sampleRate;
+  final int channels;
+}
+
 /// Tags and technical facts of one audio file (Session 25). Every value is null when the file does not say it.
 class AudioTags {
   const AudioTags({
@@ -271,6 +281,10 @@ class NativeBridge {
   static const _channel = MethodChannel('fyleon/native');
 
   final _filesReady = StreamController<void>.broadcast();
+  final _editProgress = StreamController<int>.broadcast();
+
+  /// Session 28: progress (0-100) of the running audio export.
+  Stream<int> get onEditProgress => _editProgress.stream;
 
   /// Fires when new incoming files were copied and are ready to be taken.
   Stream<void> get onFilesReady => _filesReady.stream;
@@ -281,6 +295,7 @@ class NativeBridge {
   Future<dynamic> _onCall(MethodCall call) async {
     if (call.method == 'filesReady') _filesReady.add(null);
     if (call.method == 'routeReady') _routeReady.add(null);
+    if (call.method == 'editProgress' && call.arguments is num) _editProgress.add((call.arguments as num).toInt());
     if (call.method == 'pipChanged') {
       final a = call.arguments;
       pipActive.value = a is Map && a['on'] == true;
@@ -587,6 +602,55 @@ class NativeBridge {
       return const DeviceFacts();
     }
   }
+
+  /// Session 28: waveform + overall peak of an audio file (decodes the whole file, so it takes a moment). null = could not be read.
+  Future<AudioPeaks?> audioPeaks(String path, {int buckets = 240}) async {
+    if (!isAndroid) return null;
+    try {
+      final r = await _channel.invokeMethod<Map<Object?, Object?>>('audioPeaks', {'path': path, 'buckets': buckets});
+      if (r == null || r['peaks'] is! List) return null;
+      return AudioPeaks(
+        [for (final v in r['peaks'] as List) (v as num).toDouble()],
+        (r['peak'] as num?)?.toDouble() ?? 0,
+        (r['sampleRate'] as num?)?.toInt() ?? 0,
+        (r['channels'] as num?)?.toInt() ?? 0,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Session 28: cuts [startMs, endMs) of [input], applies fades and gain and writes an AAC .m4a to [output].
+  /// Progress arrives on [onEditProgress]. error == 'cancelled' when the owner cancelled.
+  Future<({bool ok, String? error})> audioExport({
+    required String input,
+    required String output,
+    required int startMs,
+    required int endMs,
+    int fadeInMs = 0,
+    int fadeOutMs = 0,
+    double gainDb = 0,
+    int bitrate = 128000,
+  }) async {
+    if (!isAndroid) return (ok: false, error: 'Only on Android');
+    try {
+      final r = await _channel.invokeMethod<Map<Object?, Object?>>('audioExport', {
+        'input': input,
+        'output': output,
+        'startMs': startMs,
+        'endMs': endMs,
+        'fadeInMs': fadeInMs,
+        'fadeOutMs': fadeOutMs,
+        'gainDb': gainDb,
+        'bitrate': bitrate,
+      });
+      return (ok: r?['ok'] == true, error: r?['error'] as String?);
+    } catch (e) {
+      return (ok: false, error: '$e');
+    }
+  }
+
+  Future<bool> cancelAudioExport() => _bool('audioExportCancel');
 
   /// Session 27: DATE_ADDED of every song in the Android media database (path -> milliseconds). Empty = not available.
   Future<Map<String, int>> audioDates() async {

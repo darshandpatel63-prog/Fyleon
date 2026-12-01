@@ -414,6 +414,39 @@ class MainActivity : AudioServiceActivity() {
                     }
                 }
                 // ---- Session 25: music ----
+                // ---- Session 28: audio editor ----
+                "audioPeaks" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.success(null)
+                    } else {
+                        AudioEditor.peaks(path, call.argument<Int>("buckets") ?: 240) { m -> runOnUiThread { result.success(m) } }
+                    }
+                }
+                "audioExport" -> {
+                    val input = call.argument<String>("input")
+                    val output = call.argument<String>("output")
+                    if (input == null || output == null) {
+                        result.success(hashMapOf<String, Any?>("ok" to false, "error" to "missing path"))
+                    } else {
+                        AudioEditor.export(
+                            input,
+                            output,
+                            (call.argument<Number>("startMs") ?: 0).toLong(),
+                            (call.argument<Number>("endMs") ?: 0).toLong(),
+                            (call.argument<Number>("fadeInMs") ?: 0).toLong(),
+                            (call.argument<Number>("fadeOutMs") ?: 0).toLong(),
+                            (call.argument<Number>("gainDb") ?: 0).toDouble(),
+                            (call.argument<Number>("bitrate") ?: 128000).toInt(),
+                            { pct -> runOnUiThread { channel?.invokeMethod("editProgress", pct) } },
+                            { ok, err -> runOnUiThread { result.success(hashMapOf<String, Any?>("ok" to ok, "error" to err)) } },
+                        )
+                    }
+                }
+                "audioExportCancel" -> {
+                    AudioEditor.cancelled = true
+                    result.success(true)
+                }
                 "audioDates" -> audioDates(result)
                 "audioInfo" -> audioInfo(call.argument<String>("path"), result)
                 "audioArt" -> audioArt(call.argument<String>("path"), call.argument<Int>("maxSize") ?: 600, result)

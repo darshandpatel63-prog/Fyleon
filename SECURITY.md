@@ -92,3 +92,5 @@ READ_EXTERNAL_STORAGE (<= Android 12). Play restricts all-files access; a declar
 - A recording is written to a hidden working file and renamed when stopped; a discarded or empty recording is deleted.
 - Music tags and cover pictures are read on the phone (MediaMetadataRetriever); play history is stored only in SharedPreferences on the phone.
 - Home-screen widgets are exported receivers that only show a picture and send a fixed action to Fyleon (`OPEN_VIDEO`, `OPEN_GALLERY`, `OPEN_MUSIC`, `OPEN_RECORDER`, `OPEN_GPS_CAMERA`); they carry no data and `fyleonRouteForAction` ignores every other action.
+
+- Audio editor (session 28): works only on files the owner opened, never changes the original, writes `<name>.part` then renames, deletes the half file on cancel / error. Nothing leaves the phone.

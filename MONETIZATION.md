@@ -70,3 +70,5 @@ The workflow refuses to build a release when a real id is missing in the config 
 - Native (large, medium template, picture OR video, video starts muted, never takes audio focus): on the player screen in the scrolling middle part only. `ads.musicNativeSlots` = 0-2 (default 1); short screens show fewer; the cover tile in the centre never shows an ad yet (M8).
 - Interstitial: NOT on the music player and NOT on the recorder (music may keep playing; recording must never be interrupted). Post-export interstitial comes with the audio editor (see MUSIC_PLAN.md M4 / M8) and only after the file is saved.
 - Every slot is invisible until loaded; no internet / no fill / no consent = nothing is drawn.
+
+- Audio editor (session 28): no ad while saving; the result screen shows one large native ad + the banner; no interstitial yet (planned with M8, after the file is saved, with cooldown).

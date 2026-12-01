@@ -8,10 +8,12 @@ import 'package:just_audio/just_audio.dart';
 import '../../core/native/native_bridge.dart';
 import '../../core/remote/remote_settings.dart';
 import '../../core/utils/format.dart';
+import '../../shared/widgets/animations.dart';
 import '../../shared/widgets/bottom_safe.dart';
 import '../ads/banner_ad_widget.dart';
 import '../ads/native_media_ad.dart';
 import '../files/application/collections_providers.dart';
+import '../editor/audio_editor_screen.dart';
 import '../files/domain/file_item.dart';
 import '../viewer/audio_engine.dart';
 import '../viewer/viewer_prefs.dart';
@@ -267,9 +269,14 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
                   _setSleep(null, afterTrack: true);
                 case 4:
                   _setSleep(null);
+                case 5:
+                  _p.pause();
+                  Navigator.of(context).push(fadeSlideRoute(AudioEditorScreen(item: _item)));
               }
             },
             itemBuilder: (_) => [
+              const PopupMenuItem(value: 5, child: Text('Edit audio (trim, fade, volume)')),
+              const PopupMenuDivider(),
               const PopupMenuItem(enabled: false, child: Text('Sleep timer')),
               const PopupMenuItem(value: 0, child: Text('Stop in 15 min')),
               const PopupMenuItem(value: 1, child: Text('Stop in 30 min')),

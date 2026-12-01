@@ -32,7 +32,7 @@ class DeviceFacts {
 enum FeatureState { full, limited, unsupported }
 
 /// Heavy audio features (blueprint 6.5). Light ones (equalizer, recorder) are never blocked, only warned on a low phone.
-enum AudioFeature { equalizer, volumeBoost, recorderStudio, enhancement, spatial }
+enum AudioFeature { equalizer, volumeBoost, recorderStudio, enhancement, spatial, editor }
 
 FeatureState featureStateFor(AudioFeature f, DeviceTier tier) {
   switch (f) {
@@ -40,6 +40,7 @@ FeatureState featureStateFor(AudioFeature f, DeviceTier tier) {
     case AudioFeature.volumeBoost:
       return FeatureState.full; // the phone's own effect, light
     case AudioFeature.recorderStudio:
+    case AudioFeature.editor:
       return tier == DeviceTier.low ? FeatureState.limited : FeatureState.full;
     case AudioFeature.enhancement:
       return switch (tier) { DeviceTier.low => FeatureState.limited, _ => FeatureState.full };
@@ -56,6 +57,7 @@ String? lowPerformanceMessage(AudioFeature f, DeviceTier tier) {
     AudioFeature.volumeBoost => 'A volume boost can sound distorted on some phones and speakers. Keep it low and switch it off if the sound crackles.',
     AudioFeature.recorderStudio => 'Studio (WAV) makes very large files and needs more storage. Voice note or Standard is better on this phone.',
     AudioFeature.enhancement => 'Voice enhancement is heavy work for this phone. It may be slow and warm the phone. Try a short file first.',
+    AudioFeature.editor => 'Saving re-encodes the audio and can take a while on this phone. Keep the app open until it is finished.',
     AudioFeature.spatial => null,
   };
 }

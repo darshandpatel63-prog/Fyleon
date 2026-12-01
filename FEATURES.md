@@ -173,3 +173,4 @@ macOS Finder, Linux file managers. Own UI and names; nothing copied.)
 
 - Equalizer (session 26, music player): off by default, 8 presets, per-band sliders, volume boost up to +6 dB, uses the phone's own equalizer; one-time notice on slower phones. Not in the video player yet.
 - Music (session 27): real "added" date from the Android media database, "Continue" bar after a restart, A-B repeat in the player.
+- Audio editor (session 28): waveform, trim, preview, fade in / out, volume / normalise, save as a new M4A with progress and Cancel; the original is never changed. Merge, mix and other formats come later.

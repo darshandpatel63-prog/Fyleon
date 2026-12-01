@@ -1,6 +1,6 @@
 # HANDOVER (read this first in every new chat)
 
-Last updated: 2026-11-30, end of session 27 (M2 first part: media-database dates, Continue bar, A-B repeat; 26 = equalizer + capability contract on top of 25; 25 (Music v1 + Voice Recorder v1 + 4 home-screen widgets; 24 = Gallery finish: ads, Trash button in the viewer, date taken, Places; 23 = Gallery part 3 + build fix; 22 = Gallery part 2: editor undo/redo, compare, exposure/warmth/sharpen/vignette; 21 = Gallery v1 part 1: timeline, albums, EXIF info, clean share; 20 = GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
+Last updated: 2026-11-30, end of session 28 (M4 first part: audio editor; 27 (M2 first part: media-database dates, Continue bar, A-B repeat; 26 = equalizer + capability contract on top of 25; 25 (Music v1 + Voice Recorder v1 + 4 home-screen widgets; 24 = Gallery finish: ads, Trash button in the viewer, date taken, Places; 23 = Gallery part 3 + build fix; 22 = Gallery part 2: editor undo/redo, compare, exposure/warmth/sharpen/vignette; 21 = Gallery v1 part 1: timeline, albums, EXIF info, clean share; 20 = GPS Camera + legal links + first-start agreement + Permissions page + splash credit; 19 = Format Packs page + signed downloads; 18 = formats; 17 = video v3.1; 16 = video v3; 15 ... 9 below). Older line: end of session 8 (owner feedback round: dock fix, viewers, Apps, Dash, background audio).
 
 ## Rules for the next session
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
@@ -212,6 +212,20 @@ Done:
 - Tests: `test/session8_test.dart` (toolbar layout, crop math, rotate/crop with the image package, apps filter, Dash helpers, loopback
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
+
+## Session 28: M4 first part - audio editor (trim, fade, volume, save as M4A) - code written, NOT compiled
+Owner said "Start" again, so the next music phase (M4) was started. Builds of sessions 25-27 were not reported yet: fix their compile errors first if a log shows any.
+- **Engine** `tool/templates/AudioEditor.kt` (copied next to MainActivity by new `patch_audio_editor()`; also committed in android/): `peaks` (waveform + overall peak), `export` (decode any format the phone can decode with MediaExtractor + MediaCodec, cut to [start, end), fade in / out, gain, AAC-LC encoder, MediaMuxer .m4a, written as `<name>.part` and renamed, cancel flag, progress). One job at a time on its own thread. `MainActivity.kt`: `audioPeaks`, `audioExport`, `audioExportCancel`, native -> Dart `editProgress`.
+- **Dart**: `lib/features/editor/edit_logic.dart` (pure: `EditPlan` + validation, `fadeGain` (same formula as Kotlin), `peakToGainDb`, `editedFileName`, size estimate), `audio_editor_screen.dart` (waveform, range slider, preview, fades, volume + Normalise, quality chips, Save with progress / Cancel, result screen), `NativeBridge.audioPeaks / audioExport / cancelAudioExport / onEditProgress`, `AudioEngine.previewClip` (preview uses the shared player because just_audio_background allows one player only), entry "Edit audio (trim, fade, volume)" in the music player's More menu. Capability: new `AudioFeature.editor` (one-time "OK, Continue" on slow phones).
+- **Ads**: none while saving; result screen shows one large native ad (`NativeMediaAd`) + the banner. No interstitial yet (M8).
+- **Safety**: the original is never changed; output is `<name> (edited).m4a` (or `(edited 2)` ...) next to it (fallback: app folder `Edited`); a cancelled / failed save leaves no half file; the saved file gets a Fyleon time (`fyleonImport`) and is scanned into the media database.
+- Tests: `test/session28_test.dart` (plan validation, fade maths, normalise, names, sizes, capability, native file checks). Not run.
+- Honest limits: output is always AAC in .m4a (a very small quality loss from re-encoding is normal); no middle-cut / split / merge / mix / other formats yet; fades are linear; a very long file takes time and needs the app open (no background export service yet); the waveform decodes the whole file once (a few seconds for a long song). HE-AAC sources whose decoder changes sample rate midway are rejected with a message.
+- Risks for the first build: Kotlin in `AudioEditor.kt` (MediaCodec buffer handling, `MediaCodecInfo.CodecProfileLevel.AACObjectLC`, lambda captures of `var writer`), Dart `ClippingAudioSource(child: AudioSource.uri(...), tag:)`, `Slider` / `RangeSlider` value types.
+### Next steps (session 28 view)
+1. Android Build with this ZIP; send the failing part of the log if any (several sessions of unverified code are stacked now).
+2. Phone test: open a song > More > Edit audio: waveform appears, handles move, preview plays only the selection, Save makes `(edited).m4a`, it plays, original unchanged, Cancel works.
+3. Then: rest of M4 (merge / mix / formats), M5b recorder service, or video equalizer + lock-screen cover.
 
 ## Session 27: M2 first part - real dates, "Continue", A-B repeat - code written, NOT compiled
 Owner said "Start" again, so the next music phase (M2 engine foundations) was started. Nothing from builds #67+ was reported yet; fix any compile error from session 25 / 26 first if the next log shows one.

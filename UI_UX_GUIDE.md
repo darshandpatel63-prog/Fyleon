@@ -45,3 +45,5 @@ Tooltips on icon buttons, text scaling respected, contrast from Material color s
 - Music library rows: 46 px cover tile, title, artist + length + size, and the time ("Today · 10:13 AM"); group headers in the primary colour with a count; mini player (secondary container) above the banner.
 - Voice Recorder: big timer (red while recording), level meter of the last 48 readings, one 88 px round button (red mic = start / resume, primary = pause), Stop and Discard beside it, quality chips with a plain summary line ("AAC · 96 kbps · 44.1 kHz · mono") and the size per minute.
 - Widgets: rounded 22 dp gradient card (video orange, gallery pink-violet, music violet-indigo, recorder red-rose), the symbol with the Fyleon logo inside it, wide layout adds the name.
+
+- Audio editor: file name + size / length, waveform (110 px, selected part in the primary colour), range slider, Start / Length / End line, Preview button, Fade in / Fade out / Volume sliders (+ Normalise), quality chips, full-width Save; saving shows a progress bar with Cancel; result screen with a check mark, Play / Share, Edit again / Close and one large native ad.

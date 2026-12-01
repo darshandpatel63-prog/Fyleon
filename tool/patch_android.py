@@ -515,6 +515,18 @@ def patch_widgets():
     print(f"widgets ok (4 widgets, microphone permission, {count} resource files)")
 
 
+def patch_audio_editor():
+    """Session 28: the native audio editor engine (AudioEditor.kt) is copied next to MainActivity. Safe to run again."""
+    kotlin_root = ROOT / "android/app/src/main/kotlin"
+    mains = list(kotlin_root.rglob("MainActivity.kt")) if kotlin_root.exists() else []
+    src = (ROOT / "tool/templates/AudioEditor.kt").read_text("utf-8")
+    dests = [m.parent / "AudioEditor.kt" for m in mains] or [kotlin_root / "com/fyleon/app/AudioEditor.kt"]
+    for d in dests:
+        d.parent.mkdir(parents=True, exist_ok=True)
+        d.write_text(src, "utf-8")
+    print("audio editor ok (AudioEditor.kt)")
+
+
 MEDIA3_VERSION = "1.5.1"
 
 
@@ -564,4 +576,5 @@ if __name__ == "__main__":
     patch_extras(_cfg)
     patch_gps_camera()
     patch_widgets()
+    patch_audio_editor()
     patch_media3()
