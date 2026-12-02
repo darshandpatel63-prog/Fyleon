@@ -1,9 +1,0 @@
-[package]
-name = "rld-clipboard"
-version = "0.0.1"
-edition = "2021"
-publish = false
-description = "RemoteLinkDesk clipboard manager rules: history, TTL, pins, sensitive items, per-peer sync decisions"
-license-file = "../../LICENSE.md"
-
-[dependencies]

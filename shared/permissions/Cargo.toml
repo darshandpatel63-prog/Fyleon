@@ -1,9 +1,0 @@
-[package]
-name = "rld-permissions"
-version = "0.0.1"
-edition = "2021"
-publish = false
-description = "RemoteLinkDesk capabilities, permission templates, per-device permissions, app and inbound policy"
-license-file = "../../LICENSE.md"
-
-[dependencies]

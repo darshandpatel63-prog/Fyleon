@@ -1,9 +1,0 @@
-[package]
-name = "rld-identity"
-version = "0.0.1"
-edition = "2021"
-publish = false
-description = "RemoteLinkDesk device profiles, invites, pairing state machine, revocation, audit log"
-license-file = "../../LICENSE.md"
-
-[dependencies]

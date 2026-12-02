@@ -1,9 +1,0 @@
-[package]
-name = "rld-input"
-version = "0.0.1"
-edition = "2021"
-publish = false
-description = "RemoteLinkDesk input core: input events and wire format, rate limit, stuck-key guard, game key map to touch (G56, G57)"
-license-file = "../../LICENSE.md"
-
-[dependencies]

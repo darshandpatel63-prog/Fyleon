@@ -1,9 +1,0 @@
-[package]
-name = "rld-protocol"
-version = "0.0.1"
-edition = "2021"
-publish = false
-description = "RemoteLinkDesk wire protocol: strict framing, size limits, replay window"
-license-file = "../../LICENSE.md"
-
-[dependencies]
