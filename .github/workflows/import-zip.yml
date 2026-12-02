@@ -68,6 +68,15 @@ jobs:
               echo "Using inner folder: $(basename "$src")"
             fi
 
+            # A zip of ANOTHER project must never be imported into Fyleon (it overwrote pubspec.yaml once).
+            if { [ -f "$src/pubspec.yaml" ] && ! grep -q '^name: fyleon' "$src/pubspec.yaml"; } || [ -f "$src/Cargo.toml" ]; then
+              echo "::error::$z is NOT a Fyleon zip (pubspec name is not fyleon, or it has Cargo.toml). Skipped and deleted."
+              git rm -q -f --ignore-unmatch -- "$z"
+              rm -f -- "$z"
+              rm -rf "$tmp"
+              continue
+            fi
+
             # Never let a zip touch .git or add more zips to the root.
             rm -rf "$src/.git"
             find "$src" -maxdepth 1 -type f -iname '*.zip' -delete
