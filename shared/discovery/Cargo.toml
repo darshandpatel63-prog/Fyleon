@@ -1,0 +1,11 @@
+[package]
+name = "rld-discovery"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "RemoteLinkDesk private discovery: rotating keyed presence beacons, peer matcher, sightings"
+license-file = "../../LICENSE.md"
+
+[dependencies]
+rld-identity = { path = "../identity" }
+rld-crypto = { path = "../crypto" }

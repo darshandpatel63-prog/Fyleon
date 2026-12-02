@@ -1,0 +1,165 @@
+
+// ---- widget side of the plugin (appended ONLY for the UI compile check) ----
+// Signatures copied from googleads-mobile-flutter tag v9.1.0
+// (ad_containers.dart, ad_listeners.dart, nativetemplates/*).
+
+typedef AdEventCallback = void Function(Ad ad);
+typedef AdLoadErrorCallback = void Function(Ad ad, LoadAdError error);
+
+class AdSize {
+  const AdSize({required this.width, required this.height});
+  final int width;
+  final int height;
+  static const AdSize banner = AdSize(width: 320, height: 50);
+  static const AdSize largeBanner = AdSize(width: 320, height: 100);
+  static const AdSize mediumRectangle = AdSize(width: 300, height: 250);
+  static const AdSize fullBanner = AdSize(width: 468, height: 60);
+  static const AdSize leaderboard = AdSize(width: 728, height: 90);
+}
+
+class AdWithViewListener {
+  const AdWithViewListener({
+    this.onAdLoaded,
+    this.onAdFailedToLoad,
+    this.onAdOpened,
+    this.onAdWillDismissScreen,
+    this.onAdClosed,
+    this.onAdImpression,
+    this.onPaidEvent,
+    this.onAdClicked,
+  });
+  final AdEventCallback? onAdLoaded;
+  final AdLoadErrorCallback? onAdFailedToLoad;
+  final AdEventCallback? onAdOpened;
+  final AdEventCallback? onAdWillDismissScreen;
+  final AdEventCallback? onAdClosed;
+  final AdEventCallback? onAdImpression;
+  final OnPaidEventCallback? onPaidEvent;
+  final AdEventCallback? onAdClicked;
+}
+
+class BannerAdListener extends AdWithViewListener {
+  const BannerAdListener({
+    super.onAdLoaded,
+    super.onAdFailedToLoad,
+    super.onAdOpened,
+    super.onAdClosed,
+    super.onAdWillDismissScreen,
+    super.onAdImpression,
+    super.onPaidEvent,
+    super.onAdClicked,
+  });
+}
+
+class NativeAdListener extends AdWithViewListener {
+  NativeAdListener({
+    AdEventCallback? onAdLoaded,
+    Function(Ad ad, LoadAdError error)? onAdFailedToLoad,
+    AdEventCallback? onAdOpened,
+    AdEventCallback? onAdWillDismissScreen,
+    AdEventCallback? onAdClosed,
+    AdEventCallback? onAdImpression,
+    OnPaidEventCallback? onPaidEvent,
+    AdEventCallback? onAdClicked,
+  }) : super(
+          onAdLoaded: onAdLoaded,
+          onAdFailedToLoad: onAdFailedToLoad == null
+              ? null
+              : (Ad ad, LoadAdError error) => onAdFailedToLoad(ad, error),
+          onAdOpened: onAdOpened,
+          onAdWillDismissScreen: onAdWillDismissScreen,
+          onAdClosed: onAdClosed,
+          onAdImpression: onAdImpression,
+          onPaidEvent: onPaidEvent,
+          onAdClicked: onAdClicked,
+        );
+}
+
+abstract class AdWithView extends Ad {
+  AdWithView({required this.adUnitId, required this.listener});
+  final String adUnitId;
+  final AdWithViewListener listener;
+  Future<void> load();
+}
+
+class BannerAd extends AdWithView {
+  BannerAd({
+    required this.size,
+    required String adUnitId,
+    required this.listener,
+    required this.request,
+  }) : super(adUnitId: adUnitId, listener: listener);
+  final AdRequest request;
+  final AdSize size;
+  @override
+  final BannerAdListener listener;
+  @override
+  Future<void> load() async {}
+  @override
+  Future<void> dispose() async {}
+}
+
+enum TemplateType { small, medium }
+
+enum NativeTemplateFontStyle { normal, bold, italic, monospace }
+
+class NativeTemplateTextStyle {
+  NativeTemplateTextStyle({this.textColor, this.backgroundColor, this.style, this.size});
+  Color? textColor;
+  Color? backgroundColor;
+  NativeTemplateFontStyle? style;
+  double? size;
+}
+
+class NativeTemplateStyle {
+  NativeTemplateStyle({
+    required this.templateType,
+    this.callToActionTextStyle,
+    this.primaryTextStyle,
+    this.secondaryTextStyle,
+    this.tertiaryTextStyle,
+    this.mainBackgroundColor,
+    this.cornerRadius,
+  });
+  TemplateType templateType;
+  NativeTemplateTextStyle? callToActionTextStyle;
+  NativeTemplateTextStyle? primaryTextStyle;
+  NativeTemplateTextStyle? secondaryTextStyle;
+  NativeTemplateTextStyle? tertiaryTextStyle;
+  Color? mainBackgroundColor;
+  double? cornerRadius;
+}
+
+class NativeAd extends AdWithView {
+  NativeAd({
+    required String adUnitId,
+    this.factoryId,
+    required this.listener,
+    required this.request,
+    this.customOptions,
+    this.nativeTemplateStyle,
+  })  : assert(nativeTemplateStyle != null || factoryId != null),
+        super(adUnitId: adUnitId, listener: listener);
+  final String? factoryId;
+  @override
+  final NativeAdListener listener;
+  final AdRequest request;
+  Map<String, Object>? customOptions;
+  final NativeTemplateStyle? nativeTemplateStyle;
+  @override
+  Future<void> load() async {}
+  @override
+  Future<void> dispose() async {}
+}
+
+class AdWidget extends StatefulWidget {
+  const AdWidget({Key? key, required this.ad}) : super(key: key);
+  final AdWithView ad;
+  @override
+  State<AdWidget> createState() => _AdWidgetState();
+}
+
+class _AdWidgetState extends State<AdWidget> {
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}

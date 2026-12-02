@@ -1,0 +1,3 @@
+# Keeps the formatter close to the code style used in this repository.
+max_width = 120
+use_small_heuristics = "Max"

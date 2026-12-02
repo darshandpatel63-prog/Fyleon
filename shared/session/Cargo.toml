@@ -1,0 +1,11 @@
+[package]
+name = "rld-session"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "RemoteLinkDesk session layer: reconnect planner and host-visible active session table"
+license-file = "../../LICENSE.md"
+
+[dependencies]
+rld-identity = { path = "../identity" }
+rld-permissions = { path = "../permissions" }

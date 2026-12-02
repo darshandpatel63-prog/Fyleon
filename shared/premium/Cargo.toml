@@ -1,0 +1,11 @@
+[package]
+name = "rld-premium"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "RemoteLinkDesk plan limits, lease validity and the four-layer vault state machine (no cryptography)"
+license-file = "../../LICENSE.md"
+
+[dependencies]
+rld-identity = { path = "../identity" }
+rld-network = { path = "../network" }

@@ -1,0 +1,9 @@
+[package]
+name = "rld-health"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "RemoteLinkDesk Security Health Check engine: findings, score, recommended actions, schedule"
+license-file = "../../LICENSE.md"
+
+[dependencies]

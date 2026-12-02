@@ -1,0 +1,9 @@
+[package]
+name = "rld-transfer"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "RemoteLinkDesk safe file transfer rules: names, paths, manifests, resume map, completion checks"
+license-file = "../../LICENSE.md"
+
+[dependencies]

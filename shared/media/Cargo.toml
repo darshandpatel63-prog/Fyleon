@@ -1,0 +1,9 @@
+[package]
+name = "rld-media"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "RemoteLinkDesk media core: video packets, frame reassembly with drop-late policy, adaptive bitrate plan"
+license-file = "../../LICENSE.md"
+
+[dependencies]

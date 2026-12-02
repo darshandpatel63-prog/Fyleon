@@ -1,0 +1,15 @@
+[package]
+name = "rld-app-core"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "RemoteLinkDesk: the only Rust surface the Flutter app will see (D-44)"
+license-file = "../../LICENSE.md"
+
+[dependencies]
+rld-identity = { path = "../../shared/identity" }
+rld-crypto = { path = "../../shared/crypto" }
+rld-protocol = { path = "../../shared/protocol" }
+rld-networking = { path = "../../shared/networking" }
+rld-discovery = { path = "../../shared/discovery" }
+rld-session = { path = "../../shared/session" }

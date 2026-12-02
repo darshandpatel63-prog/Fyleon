@@ -1,0 +1,736 @@
+{
+ "version": 1,
+ "baseline": [
+  {
+   "id": "B-01",
+   "title": "Secret scan clean",
+   "tests": [
+    "TBD: scripts/secret_scan"
+   ]
+  },
+  {
+   "id": "B-02",
+   "title": "Dependency audit + pins",
+   "tests": [
+    "TBD: flutter pub outdated / cargo audit"
+   ]
+  },
+  {
+   "id": "B-03",
+   "title": "Permissions drift (manifest = code = PERMISSIONS_PLAN)",
+   "tests": [
+    "TBD: scripts/check_permissions"
+   ]
+  }
+ ],
+ "cases": [
+  {
+   "id": "T-01",
+   "title": "Unpaired peer cannot join mesh",
+   "controls": [
+    "C-01 pairing approval"
+   ],
+   "paths": [
+    "lib/core/mesh/**",
+    "rust/**"
+   ],
+   "tests": [
+    "TBD(M0)"
+   ],
+   "tags": [
+    "mesh",
+    "F1"
+   ]
+  },
+  {
+   "id": "T-02",
+   "title": "Replay/rollback op rejected",
+   "controls": [
+    "C-02 signed op-log, HLC"
+   ],
+   "paths": [
+    "lib/core/sync/**"
+   ],
+   "tests": [
+    "test/application/sync_projection_test.dart",
+    "test/application/signed_sync_test.dart (cross-family replay)"
+   ],
+   "tags": [
+    "sync",
+    "F1"
+   ]
+  },
+  {
+   "id": "T-07",
+   "title": "Location sent only to consented members; stale labelled",
+   "controls": [
+    "C-07 consent",
+    "C-08 timestamp"
+   ],
+   "paths": [
+    "lib/features/map/**"
+   ],
+   "tests": [
+    "test/application/poll_election_location_test.dart + test/domain/domain_test.dart (written, not run)"
+   ],
+   "tags": [
+    "location",
+    "F4"
+   ]
+  },
+  {
+   "id": "T-10",
+   "title": "One member = one vote; voter list frozen",
+   "controls": [
+    "C-10 VoteEngine"
+   ],
+   "paths": [
+    "lib/engines/vote/**"
+   ],
+   "tests": [
+    "test/engines/vote_test.dart + test/application/poll_election_location_test.dart (written, not run)"
+   ],
+   "tags": [
+    "vote",
+    "F6"
+   ]
+  },
+  {
+   "id": "T-11",
+   "title": "Head change needs rules + cooling",
+   "controls": [
+    "C-11"
+   ],
+   "paths": [
+    "lib/features/family/roles/**"
+   ],
+   "tests": [
+    "test/application/no_confidence_bridge_test.dart (written, not run)"
+   ],
+   "tags": [
+    "roles",
+    "F23"
+   ]
+  },
+  {
+   "id": "T-12",
+   "title": "Bridge cannot read other family's internal data",
+   "controls": [
+    "C-12 separate keys"
+   ],
+   "paths": [
+    "lib/features/bridge/**"
+   ],
+   "tests": [
+    "test/application/no_confidence_bridge_test.dart BridgeGuard (written, not run)"
+   ],
+   "tags": [
+    "bridge",
+    "F29"
+   ]
+  },
+  {
+   "id": "T-14",
+   "title": "Child data never leaves allowed stores",
+   "controls": [
+    "C-14 DATA_MAP"
+   ],
+   "paths": [
+    "lib/features/kids/**",
+    "docs/security/DATA_MAP.md"
+   ],
+   "tests": [
+    "test/application/status_task_child_test.dart (written, not run)"
+   ],
+   "tags": [
+    "kids",
+    "F22"
+   ]
+  },
+  {
+   "id": "T-16",
+   "title": "Tamper (time change/controls off) alerts parent",
+   "controls": [
+    "C-16"
+   ],
+   "paths": [
+    "android/**/kids/**"
+   ],
+   "tests": [
+    "TBD(M9)"
+   ],
+   "tags": [
+    "kids"
+   ]
+  },
+  {
+   "id": "T-17",
+   "title": "Malicious file/path traversal blocked",
+   "controls": [
+    "C-17 sandbox,hash"
+   ],
+   "paths": [
+    "lib/domain/files/**",
+    "lib/application/file_transfer_engine.dart",
+    "lib/application/file_share_service.dart"
+   ],
+   "tests": [
+    "test/application/files_test.dart (written, not run)"
+   ],
+   "tags": [
+    "files",
+    "F8"
+   ]
+  },
+  {
+   "id": "T-22",
+   "title": "apply-zip rejects ../, .github, symlink",
+   "controls": [
+    "C-22"
+   ],
+   "paths": [
+    ".github/workflows/apply-zip.yml"
+   ],
+   "tests": [
+    "tested locally 2026-10-15 (scripted)"
+   ],
+   "tags": [
+    "workflow"
+   ]
+  },
+  {
+   "id": "T-24",
+   "title": "Firebase down: chat/mesh still works",
+   "controls": [
+    "C-24 local-first"
+   ],
+   "paths": [
+    "lib/core/**"
+   ],
+   "tests": [
+    "TBD(M1)"
+   ],
+   "tags": [
+    "reliability"
+   ]
+  },
+  {
+   "id": "T-25",
+   "title": "Firestore rules enforce caps (leaderboard)",
+   "controls": [
+    "C-25 App Check+Rules"
+   ],
+   "paths": [
+    "firebase/firestore.rules"
+   ],
+   "tests": [
+    "TBD(M10)"
+   ],
+   "tags": [
+    "firebase"
+   ]
+  },
+  {
+   "id": "T-26",
+   "title": "SyncService must verify op signatures before applying",
+   "controls": [
+    "C-26 OpVerifier (crypto adapter)"
+   ],
+   "paths": [
+    "lib/app/**",
+    "lib/core/crypto/**",
+    "lib/core/sync/sync_service.dart"
+   ],
+   "tests": [
+    "test/app/secure_sync_stack_test.dart",
+    "test/application/signed_sync_test.dart",
+    "test/core/crypto/op_signing_test.dart",
+    "test/security/no_accept_all_in_lib_test.dart"
+   ],
+   "tags": [
+    "sync",
+    "security"
+   ]
+  },
+  {
+   "id": "T-27",
+   "title": "Inappropriate suvichar never reaches a Little One",
+   "controls": [
+    "C-27 channel permissions + adult-only filter"
+   ],
+   "paths": [
+    "lib/application/suvichar_service.dart",
+    "lib/engines/suvichar/**"
+   ],
+   "tests": [
+    "test/application/suvichar_test.dart (written, not run)"
+   ],
+   "tags": [
+    "kids",
+    "suvichar"
+   ]
+  },
+  {
+   "id": "T-28",
+   "title": "Files are served only to chat members",
+   "controls": [
+    "C-28 peer-member check"
+   ],
+   "paths": [
+    "lib/application/file_transfer_engine.dart"
+   ],
+   "tests": [
+    "TBD: needs crypto/peer identity"
+   ],
+   "tags": [
+    "files",
+    "security"
+   ]
+  },
+  {
+   "id": "T-29",
+   "title": "Forged call invites are rejected",
+   "controls": [
+    "C-29 signed signaling + child rules"
+   ],
+   "paths": [
+    "lib/application/call_service.dart"
+   ],
+   "tests": [
+    "test/application/calls_test.dart child rules (written, not run); signatures TBD"
+   ],
+   "tags": [
+    "calls",
+    "security"
+   ]
+  },
+  {
+   "id": "T-30",
+   "title": "Authorized-but-not-allowed op (role check on receive)",
+   "controls": [
+    "D-065",
+    "D-066"
+   ],
+   "paths": [
+    "lib/application/op_authorizer.dart",
+    "lib/application/authorizing_projector.dart",
+    "lib/application/*projector*.dart",
+    "lib/app/**"
+   ],
+   "tests": [
+    "test/application/op_authorizer_test.dart",
+    "test/application/op_authorizer_rules_test.dart",
+    "test/application/authorizing_projector_test.dart",
+    "test/app/secure_sync_stack_test.dart",
+    "test/security/projector_entities_have_rules_test.dart"
+   ],
+   "tags": [
+    "sync",
+    "security"
+   ]
+  },
+  {
+   "id": "T-31",
+   "title": "Revoked device ops rejected from revoke time",
+   "controls": [
+    "D-058"
+   ],
+   "paths": [
+    "lib/core/crypto/**"
+   ],
+   "tests": [
+    "test/core/crypto/op_revocation_directory_test.dart"
+   ],
+   "tags": [
+    "crypto"
+   ]
+  },
+  {
+   "id": "T-32",
+   "title": "Small-order key/R and S>=L signatures rejected",
+   "controls": [
+    "D-055"
+   ],
+   "paths": [
+    "lib/core/crypto/ed25519_checks.dart"
+   ],
+   "tests": [
+    "test/core/crypto/package_crypto_service_test.dart"
+   ],
+   "tags": [
+    "crypto"
+   ]
+  },
+  {
+   "id": "T-33",
+   "title": "Pure-Dart crypto review (libsodium comparison before Gate D)",
+   "controls": [
+    "D-054"
+   ],
+   "paths": [
+    "lib/core/crypto/**"
+   ],
+   "tests": [
+    "TBD: review"
+   ],
+   "tags": [
+    "crypto",
+    "open"
+   ]
+  },
+  {
+   "id": "T-34",
+   "title": "Minors never trigger ads/SDK/consent",
+   "controls": [
+    "D-063"
+   ],
+   "paths": [
+    "lib/application/ad_moments.dart",
+    "lib/application/ads_service.dart",
+    "lib/application/theme_unlock_service.dart",
+    "lib/engines/ad_cap/**"
+   ],
+   "tests": [
+    "test/application/ad_moments_test.dart",
+    "test/application/ads_formats_test.dart",
+    "test/application/ads_service_limits_test.dart",
+    "test/application/ads_service_test.dart",
+    "test/application/theme_unlock_test.dart",
+    "test/engines/ads_and_rank_test.dart"
+   ],
+   "tags": [
+    "ads",
+    "child-safety"
+   ]
+  },
+  {
+   "id": "T-35",
+   "title": "Debug builds never use live ad ids",
+   "controls": [
+    "D-062"
+   ],
+   "paths": [
+    "lib/engines/ad_cap/ads_config.dart"
+   ],
+   "tests": [
+    "test/engines/ads_config_test.dart"
+   ],
+   "tags": [
+    "ads"
+   ]
+  },
+  {
+   "id": "T-36",
+   "title": "Ad SDK privacy (consent fail-closed)",
+   "controls": [
+    "D-064"
+   ],
+   "paths": [
+    "lib/application/ads_service.dart",
+    "lib/core/platform/admob/**"
+   ],
+   "tests": [
+    "test/application/ads_service_test.dart"
+   ],
+   "tags": [
+    "ads",
+    "privacy"
+   ]
+  },
+  {
+   "id": "T-37",
+   "title": "AdMob App ID present in AndroidManifest",
+   "controls": [
+    "scripts/patch_android_admob.py"
+   ],
+   "paths": [
+    "android/**",
+    "scripts/patch_android_admob.py",
+    "setup_once/**"
+   ],
+   "tests": [
+    "CI: python3 scripts/patch_android_admob.py --check"
+   ],
+   "tags": [
+    "ads",
+    "build"
+   ]
+  },
+  {
+   "id": "T-38",
+   "title": "Ads never spoil the UX (grace, gap, daily limit, natural pause, app open rules)",
+   "controls": [
+    "D-067",
+    "D-068"
+   ],
+   "paths": [
+    "lib/engines/ad_cap/**",
+    "lib/application/ad_ux_guard.dart",
+    "lib/application/ads_service*.dart"
+   ],
+   "tests": [
+    "test/application/ads_formats_test.dart",
+    "test/application/ads_metrics_test.dart"
+   ],
+   "tags": [
+    "ads",
+    "ux"
+   ]
+  },
+  {
+   "id": "T-39",
+   "title": "Device key store fails closed: a broken OS secret store never looks like 'no key' and never creates a second device identity",
+   "controls": [
+    "D-075"
+   ],
+   "paths": [
+    "lib/core/platform/keystore/**",
+    "lib/app/secure_sync_stack.dart",
+    "lib/core/crypto/crypto_errors.dart"
+   ],
+   "tests": [
+    "test/core/platform/secure_key_store_test.dart"
+   ],
+   "tags": [
+    "crypto",
+    "keystore",
+    "identity"
+   ]
+  },
+  {
+   "id": "T-40",
+   "title": "Android auto-backup is OFF (device key material never reaches a cloud backup)",
+   "controls": [
+    "D-075",
+    "scripts/patch_android_security.py"
+   ],
+   "paths": [
+    "android/**",
+    "scripts/patch_android_security.py",
+    "setup_once/**"
+   ],
+   "tests": [
+    "CI: python3 scripts/patch_android_security.py --check",
+    "scripts/test_patch_android_security.py"
+   ],
+   "tags": [
+    "keystore",
+    "build",
+    "privacy"
+   ]
+  },
+  {
+   "id": "T-41",
+   "title": "Family structure replicates safely: any arrival order gives one family, removed members stay removed, forged role/head/join ops are denied, local ops are merged with remote ones",
+   "controls": [
+    "D-076",
+    "T-30"
+   ],
+   "paths": [
+    "lib/application/family_projector.dart",
+    "lib/application/family_structure_rules.dart",
+    "lib/application/op_authorizer.dart",
+    "lib/application/op_emitter.dart",
+    "lib/application/family_service.dart",
+    "lib/app/secure_sync_stack.dart"
+   ],
+   "tests": [
+    "test/application/family_projector_test.dart",
+    "test/application/family_projector_security_test.dart",
+    "test/app/family_replication_test.dart"
+   ],
+   "tags": [
+    "sync",
+    "authorization",
+    "family"
+   ]
+  },
+  {
+   "id": "T-42",
+   "title": "Election and headship replicate safely: voter list must be exactly the adults, votes only in own name before close, a head change is recounted by every device and applied only when no missing vote can flip it, concurrent head changes resolve the same everywhere",
+   "controls": [
+    "D-077",
+    "T-30"
+   ],
+   "paths": [
+    "lib/application/election_projector.dart",
+    "lib/application/election_rules.dart",
+    "lib/application/family_structure_rules.dart",
+    "lib/application/family_projector.dart",
+    "lib/application/election_service.dart",
+    "lib/domain/family/election.dart"
+   ],
+   "tests": [
+    "test/application/election_replication_test.dart",
+    "test/app/family_replication_test.dart"
+   ],
+   "tags": [
+    "sync",
+    "authorization",
+    "election"
+   ]
+  },
+  {
+   "id": "T-43",
+   "title": "Replacing a head needs a proposal that really passed: only adults (not the head) propose/approve in their own name, 'passed' needs 2/3 approvals and 7 days, a majority election needs that proposal and excludes the old head, every device re-checks",
+   "controls": [
+    "D-078",
+    "T-30"
+   ],
+   "paths": [
+    "lib/application/no_confidence_projector.dart",
+    "lib/application/no_confidence_rules.dart",
+    "lib/application/no_confidence_service.dart",
+    "lib/application/election_rules.dart",
+    "lib/application/election_service.dart"
+   ],
+   "tests": [
+    "test/application/no_confidence_replication_test.dart"
+   ],
+   "tags": [
+    "sync",
+    "authorization",
+    "election"
+   ]
+  },
+  {
+   "id": "T-44",
+   "title": "Everyday family data replicates safely: tasks, shopping, status, events, birthdays rebuild identically in any order, removals are final, forged changes (not the owner/assignee/author, bad dates, over-long status) are refused, own ops are merged with remote ones",
+   "controls": [
+    "D-079",
+    "T-30"
+   ],
+   "paths": [
+    "lib/application/household_reducers.dart",
+    "lib/application/household_projector.dart",
+    "lib/application/household_rules.dart",
+    "lib/application/calendar_rules.dart",
+    "lib/app/secure_sync_stack.dart"
+   ],
+   "tests": [
+    "test/application/household_replication_test.dart",
+    "test/app/family_replication_test.dart"
+   ],
+   "tags": [
+    "sync",
+    "authorization",
+    "household"
+   ]
+  },
+  {
+   "id": "T-45",
+   "title": "A Little One's profile replicates identically; only a current parent changes it; chat creation, status audience and a parent's birthday change are re-checked on every device; no adult can take a child over by setting up again",
+   "controls": [
+    "D-080",
+    "T-46"
+   ],
+   "paths": [
+    "lib/application/child_profile_projector.dart",
+    "lib/application/child_rules.dart",
+    "lib/application/op_authorizer.dart",
+    "lib/application/household_rules.dart",
+    "lib/application/calendar_rules.dart",
+    "lib/application/child_profile_service.dart"
+   ],
+   "tests": [
+    "test/application/child_profile_replication_test.dart",
+    "test/app/family_replication_test.dart"
+   ],
+   "tags": [
+    "sync",
+    "authorization",
+    "children"
+   ]
+  },
+  {
+   "id": "T-46",
+   "title": "Location consent replicates identically: only the owner (or a Little One's parent) grants or revokes, the latest decision wins, an old grant arriving late cannot undo a revoke, a temporary share must end",
+   "controls": [
+    "D-081",
+    "T-47"
+   ],
+   "paths": [
+    "lib/application/location_projector.dart",
+    "lib/application/location_rules.dart",
+    "lib/application/location_service.dart"
+   ],
+   "tests": [
+    "test/application/location_replication_test.dart",
+    "test/app/location_e2e_test.dart"
+   ],
+   "tags": [
+    "sync",
+    "authorization",
+    "location",
+    "privacy"
+   ]
+  },
+  {
+   "id": "T-47",
+   "title": "File announcements replicate safely: sender is the author and the message's sender, name sanitized, size/hash/chunk valid, no programs or unknown types in a chat with a Little One, the earliest description of a file id wins everywhere",
+   "controls": [
+    "D-082",
+    "T-48"
+   ],
+   "paths": [
+    "lib/application/file_projector.dart",
+    "lib/application/file_rules.dart",
+    "lib/application/file_share_service.dart",
+    "lib/app/secure_sync_stack.dart"
+   ],
+   "tests": [
+    "test/application/file_replication_test.dart",
+    "test/app/file_e2e_test.dart"
+   ],
+   "tags": [
+    "sync",
+    "authorization",
+    "files",
+    "children"
+   ]
+  },
+  {
+   "id": "T-48",
+   "title": "Family Bridge replicates between one family's devices: only managers propose/approve/leave, adults by a manager or themselves, a Little One only by a parent, leaving is final, this device's record of the other family's approval is never wiped nor invented",
+   "controls": [
+    "D-083",
+    "T-49"
+   ],
+   "paths": [
+    "lib/application/bridge_projector.dart",
+    "lib/application/bridge_rules.dart",
+    "lib/application/bridge_service.dart"
+   ],
+   "tests": [
+    "test/application/bridge_replication_test.dart",
+    "test/app/bridge_e2e_test.dart"
+   ],
+   "tags": [
+    "sync",
+    "authorization",
+    "bridge"
+   ]
+  },
+  {
+   "id": "T-49",
+   "title": "Completeness: every entity a service writes has receive rules, every receive rule has a projector",
+   "controls": [
+    "D-083",
+    "T-30"
+   ],
+   "paths": [
+    "lib/application/**",
+    "lib/app/**"
+   ],
+   "tests": [
+    "test/security/emitted_entities_have_rules_test.dart",
+    "test/security/projector_entities_have_rules_test.dart"
+   ],
+   "tags": [
+    "sync",
+    "authorization",
+    "guard"
+   ]
+  }
+ ]
+}

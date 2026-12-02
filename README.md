@@ -1,32 +1,63 @@
-# Fyleon
+# RemoteLinkDesk
 
-Open anything. A universal file viewer (and later editor) for every device. Flutter, one codebase.
-Package: `com.fyleon.app`. Phase 1 target: Android.
+Privacy-first device-to-device remote access, control, and fast wireless file transfer.
 
-## What works now (Phase 1)
-PDF, EPUB, text and code (syntax highlight), images, ZIP/JAR/APK/AAB/TAR listing, basic DOCX/XLSX/PPTX,
-list + grid view, sort, filter, search, themes, AdMob (test ads), file manager + code editor, Apps screen with cache sizes,
-background audio, photo editor and Fyleon Dash (send files to nearby devices over Wi-Fi / hotspot),
-GPS Camera (photos stamped with place, time and map; home-screen widget), Music library + player, Voice Recorder, home-screen widgets for Videos / Gallery / Music / Voice Recorder (each with the Fyleon logo), Settings > Permissions and Legal & support (links to the Fyleon website at DD Tech Labs Hub).
+> **For every type of device and system** (owner clarification, 2026-10-18): phones, tablets, laptops, desktops, smart TVs, smart watches, and other devices on Android, iOS/iPadOS, Windows, macOS, Linux, ChromeOS and more. Examples in older documents that mention only a phone and a laptop are **examples**, not limits. See [docs/v3/22-all-systems-parity-plan.md](docs/v3/22-all-systems-parity-plan.md).
 
-## Build with GitHub (no local setup)
-1. Create a GitHub repo and upload everything from this ZIP (keep the `.github` folder).
-   Tip: if the hidden `.github` folder does not upload from your phone, create the file
-   `.github/workflows/android.yml` on github.com ("Add file > Create new file") and paste its content.
-2. Open the repo: Actions > "Android Build" > Run workflow, then choose **release** (real ads, signed APK + AAB) or **debug** (test ads, one quick APK).
-3. First run creates `android/` and commits it back to the branch. Later runs reuse it.
-4. When finished: download the APK/AAB from the run's Artifacts, or from the DRAFT release.
+## Official repository
 
-Without signing secrets the files use the debug key (fine for testing; AAB is NOT valid for Play Store).
-See RELEASE_CHECKLIST.md for signing.
+https://github.com/darshandpatel63-prog/RemoteLinkDesk
 
-## Local commands (if you have Flutter 3.47)
-    flutter pub get
-    flutter create --org com.fyleon --project-name app --platforms=android .
-    python3 tool/patch_android.py
-    dart run flutter_launcher_icons && dart run flutter_native_splash:create
-    flutter run
+## Project plan
 
-## Docs
-HANDOVER.md (start here), ROADMAP.md, FEATURES.md, ARCHITECTURE.md, UI_UX_GUIDE.md,
-SPLASH_AND_BRANDING.md, MONETIZATION.md, SECURITY.md, AI_VAULT_SPEC.md, RELEASE_CHECKLIST.md
+The authoritative product requirements, security principles, architecture direction, phased roadmap, acceptance gates, and implementation rules are in [BLUEPRINT.md](BLUEPRINT.md).
+
+Supporting Markdown notes:
+
+- [Architecture baseline](docs/architecture.md)
+- [Development status and next steps](docs/development.md)
+- [Android boundary](android/README.md)
+- [Windows host boundary](host/windows/README.md)
+- [macOS host boundary](host/macos/README.md)
+- [Linux host boundary](host/linux/README.md)
+- [Networking direction](shared/networking/README.md)
+- [Security direction](shared/security/README.md)
+- [Session direction](shared/session/README.md)
+- Other systems: [iOS](ios/README.md), [TV](tv/README.md), [Watch](wear/README.md), [Browser client (only if approved)](web/README.md)
+
+## Current repository mode
+
+As of 2026-10-17, this repository is intentionally **documentation-only**. Non-Markdown files, including implementation code, tests, package manifests, build files, workflows, and the non-Markdown license file, have been removed at the owner's direction.
+
+**This repository state cannot build or install an application.** No source implementation, automated tests, CI workflow, APK, desktop installer, or release artifact is present in the current tree. The project capabilities described in the blueprint are requirements and plans, not claims of completed functionality.
+
+Do not restore code or non-Markdown files until implementation is explicitly authorized. When that happens, use the blueprint as the source of truth and restore only the files required for the selected phase.
+
+## Safety and privacy
+
+RemoteLinkDesk is intended for the user's own devices and must never bypass operating-system security, hide active remote access, or permit unauthorized control. Pairing must be explicit, capabilities independently permissioned, and active sessions visible with immediate disconnect.
+
+The repository is currently licensed/documented as proprietary and all-rights-reserved in the project plan. Do not treat public GitHub visibility as permission to reuse the software.
+
+## v2 plan (added 2026-10-17)
+
+The project plan was extended without removing anything above. Start with the index: [docs/v2/README.md](docs/v2/README.md).
+
+Quick links:
+
+- [Owner brief, verbatim](docs/v2/00-owner-brief-original.md)
+- [Locked requirements F1-F30](docs/v2/01-requirements-locked.md)
+- [Security, privacy and threat model](docs/v2/12-security-privacy-threat-model.md)
+- [Roadmap and gates](docs/v2/15-roadmap-acceptance-gates.md)
+- [Decisions, risks and honest limits](docs/v2/16-decisions-risks-limits.md)
+- [Gujarati summary](docs/v2/18-gujarati-summary.md)
+
+The repository is still documentation-only: it cannot build or install an application, and every v2 feature is **Planned**.
+
+## v3 plan (added 2026-10-18)
+
+Round 2 of the plan is in [docs/v3/README.md](docs/v3/README.md). A new chat should start with [HANDOVER.md](HANDOVER.md). Licence: [LICENSE.md](LICENSE.md) (proprietary, all rights reserved).
+
+## Implementation status (2026-10-18)
+
+The owner wrote **Start**. The repository is no longer documentation-only: Phase 1 tasks 1 to 7 added a Cargo workspace (`shared/protocol`, `shared/permissions`, `shared/identity`, `shared/network`, `shared/health`, `shared/transfer`, `shared/clipboard`, `shared/premium`) and three-language text (`shared/l10n`) and a Python reference model (`tools/reference-model`). Rust is **built but not yet compiled** (no toolchain in the assistant environment). Details: [docs/v3/23-implementation-status.md](docs/v3/23-implementation-status.md).

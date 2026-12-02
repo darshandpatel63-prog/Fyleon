@@ -1,0 +1,15 @@
+[package]
+name = "rld-crypto"
+version = "0.0.1"
+edition = "2021"
+publish = false
+description = "RemoteLinkDesk crypto glue: SHA-256, Ed25519 identity, Noise XX secure channel (audited libraries only)"
+license-file = "../../LICENSE.md"
+
+[dependencies]
+rld-identity = { path = "../identity" }
+rld-protocol = { path = "../protocol" }
+sha2 = "0.10"
+ed25519-dalek = "2"
+snow = "0.9"
+hkdf = "0.12"

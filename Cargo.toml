@@ -1,0 +1,25 @@
+# Copyright (c) 2026 [LEGAL OWNER NAME]. All rights reserved. See LICENSE.md.
+[workspace]
+resolver = "2"
+members = [
+    "shared/protocol",
+    "shared/permissions",
+    "shared/identity",
+    "shared/network",
+    "shared/health",
+    "shared/transfer",
+    "shared/clipboard",
+    "shared/premium",
+    "shared/crypto",
+    "shared/session",
+    "shared/discovery",
+    "shared/networking",
+    "shared/input",
+    "shared/media",
+    "shared/xfer",
+    "shared/clipsync",
+    "app/ffi",
+    "app/rust",
+]
+# Own Cargo.lock, tested as a separate step so that a problem there cannot hide the other results
+exclude = ["shared/quic"]
