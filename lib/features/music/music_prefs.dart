@@ -3,6 +3,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
 import '../../core/native/native_bridge.dart';
 import '../../core/storage/prefs.dart';
 import 'music_logic.dart';
@@ -114,3 +117,21 @@ class SavedQueueNotifier extends Notifier<SavedQueue?> {
 }
 
 final savedQueueProvider = NotifierProvider<SavedQueueNotifier, SavedQueue?>(SavedQueueNotifier.new);
+
+
+/// Session 29: writes the song's own cover picture to the cache folder and returns its file address, so the lock screen and
+/// the notification can show it. null = the song has no cover (or it could not be written); nothing breaks then.
+Future<Uri?> coverUriFor(String songPath) async {
+  try {
+    final bytes = await MusicMetaCache.instance.art(songPath, maxSize: 512);
+    if (bytes == null || bytes.isEmpty) return null;
+    final base = await getTemporaryDirectory();
+    final dir = Directory(p.join(base.path, 'fyleon_covers'));
+    await dir.create(recursive: true);
+    final f = File(p.join(dir.path, coverFileName(songPath)));
+    if (!f.existsSync() || f.lengthSync() != bytes.length) await f.writeAsBytes(bytes, flush: true);
+    return Uri.file(f.path);
+  } catch (_) {
+    return null;
+  }
+}

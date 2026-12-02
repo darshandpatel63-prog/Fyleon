@@ -122,6 +122,18 @@ void main() {
     });
   });
 
+  test('songs with the same time always come in the same order (queue = list)', () {
+    final t = DateTime(2026, 11, 28, 9);
+    final songs = [for (final n in ['c.mp3', 'a.mp3', 'b.mp3']) Song(song(n, added: t))];
+    final first = [for (final s in sortSongs(songs, MusicSort.recentlyAdded, now)) s.item.name];
+    final again = [for (final s in sortSongs(sortSongs(songs, MusicSort.recentlyAdded, now), MusicSort.recentlyAdded, now)) s.item.name];
+    expect(first, ['a.mp3', 'b.mp3', 'c.mp3']);
+    expect(again, first);
+    final grouped = groupSongsByDay(songs, now);
+    expect([for (final s in grouped.single.songs) s.item.name], first);
+    expect([for (final s in sortSongs(songs, MusicSort.mostPlayed, now)) s.item.name], ['a.mp3', 'b.mp3', 'c.mp3']);
+  });
+
   test('native side has the media database query', () {
     expect(File('tool/templates/MainActivity.kt').readAsStringSync(), contains('"audioDates"'));
     expect(File('android/app/src/main/kotlin/com/fyleon/app/MainActivity.kt').readAsStringSync(), contains('"audioDates"'));

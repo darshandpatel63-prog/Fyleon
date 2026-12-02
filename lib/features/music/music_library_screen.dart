@@ -310,6 +310,8 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with Si
       );
     }
     final rows = _rows(songs, grouped: grouped && sorted && _sort == MusicSort.recentlyAdded, remote: remote);
+    // the queue is exactly what the list shows, top to bottom (also inside the day groups)
+    final queue = [for (final r in rows) if (r is _SongRow) r.song];
     final now = DateTime.now();
     return RefreshIndicator(
       onRefresh: () async => ref.invalidate(storageScanProvider),
@@ -335,7 +337,13 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with Si
                 selected: _selected.contains(s.song.item.path),
                 selecting: _selected.isNotEmpty,
                 showWhen: grouped && _sort == MusicSort.recentlyAdded ? false : true,
-                onTap: () => _selected.isNotEmpty ? _toggle(s.song.item.path) : _open(songs, s.queueIndex),
+                onTap: () {
+                  if (_selected.isNotEmpty) {
+                    _toggle(s.song.item.path);
+                  } else {
+                    _open(queue, queue.indexWhere((q) => q.item.path == s.song.item.path));
+                  }
+                },
                 onLong: () => _toggle(s.song.item.path),
               ),
           };

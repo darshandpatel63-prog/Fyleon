@@ -61,3 +61,46 @@ String? lowPerformanceMessage(AudioFeature f, DeviceTier tier) {
     AudioFeature.spatial => null,
   };
 }
+
+
+/// Android version name for an API level ("Android 14"). Unknown levels are shown honestly as "Android (API n)".
+String androidVersionName(int sdk) {
+  const names = {
+    28: 'Android 9',
+    29: 'Android 10',
+    30: 'Android 11',
+    31: 'Android 12',
+    32: 'Android 12L',
+    33: 'Android 13',
+    34: 'Android 14',
+    35: 'Android 15',
+    36: 'Android 16',
+  };
+  if (sdk <= 0) return 'Unknown';
+  if (sdk < 28) return 'Android 8 or older (API $sdk)';
+  return names[sdk] ?? 'Android (API $sdk)';
+}
+
+String tierLabel(DeviceTier t) => switch (t) { DeviceTier.low => 'Basic', DeviceTier.mid => 'Standard', DeviceTier.high => 'High' };
+
+String featureLabel(AudioFeature f) => switch (f) {
+      AudioFeature.equalizer => 'Equalizer',
+      AudioFeature.volumeBoost => 'Volume boost',
+      AudioFeature.recorderStudio => 'Studio (WAV) recording',
+      AudioFeature.enhancement => 'Voice enhancement',
+      AudioFeature.spatial => 'Spatial sound',
+      AudioFeature.editor => 'Audio editor',
+    };
+
+String stateLabel(FeatureState s) => switch (s) {
+      FeatureState.full => 'Works fully',
+      FeatureState.limited => 'Works, with a notice',
+      FeatureState.unsupported => 'Not available',
+    };
+
+/// "5.7 GB" / "980 MB" / "Unknown".
+String ramLabel(int ramMb) {
+  if (ramMb <= 0) return 'Unknown';
+  if (ramMb >= 1024) return '${(ramMb / 1024).toStringAsFixed(1)} GB';
+  return '$ramMb MB';
+}

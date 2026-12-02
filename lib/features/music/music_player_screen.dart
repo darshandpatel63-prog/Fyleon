@@ -71,7 +71,16 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
       final engine = AudioEngine.instance;
       final same = listEquals(engine.queuePaths, paths) && _p.currentIndex == widget.index && _p.audioSource != null;
       if (!same) {
-        await engine.loadQueue([for (final s in widget.songs) QueueSong(path: s.path, title: titleFromFileName(s.name))], widget.index, start: widget.startAt);
+        // the song being opened gets its cover on the lock screen (covers of the other songs are not read in advance: that would be slow)
+        final cover = await coverUriFor(widget.songs[widget.index.clamp(0, widget.songs.length - 1)].path);
+        await engine.loadQueue(
+          [
+            for (var i = 0; i < widget.songs.length; i++)
+              QueueSong(path: widget.songs[i].path, title: titleFromFileName(widget.songs[i].name), artUri: i == widget.index ? cover : null),
+          ],
+          widget.index,
+          start: widget.startAt,
+        );
         unawaited(_p.play());
       }
       if (!mounted) return;

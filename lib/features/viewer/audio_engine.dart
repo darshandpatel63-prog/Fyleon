@@ -8,13 +8,16 @@ import '../music/eq_logic.dart';
 
 /// One song of a queue (Session 25).
 class QueueSong {
-  const QueueSong({required this.path, required this.title, this.artist, this.album, this.duration});
+  const QueueSong({required this.path, required this.title, this.artist, this.album, this.duration, this.artUri});
 
   final String path;
   final String title;
   final String? artist;
   final String? album;
   final Duration? duration;
+
+  /// Cover picture file for the lock screen / notification (null = none).
+  final Uri? artUri;
 }
 
 /// Band centre frequencies and limits of the phone's equalizer.
@@ -138,7 +141,7 @@ class AudioEngine {
       for (final s in songs)
         AudioSource.uri(
           Uri.file(s.path),
-          tag: MediaItem(id: s.path, title: s.title, artist: s.artist, album: s.album ?? 'Fyleon', duration: s.duration),
+          tag: MediaItem(id: s.path, title: s.title, artist: s.artist, album: s.album ?? 'Fyleon', duration: s.duration, artUri: s.artUri),
         ),
     ];
     await player.setAudioSources(sources, initialIndex: index.clamp(0, sources.length - 1), initialPosition: start);

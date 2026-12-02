@@ -22,6 +22,7 @@ import 'viewer_toolbar_screen.dart';
 import '../../core/perf/power_manager.dart';
 import '../samples/sample_generator.dart';
 import 'themes_screen.dart';
+import 'device_compat_screen.dart';
 import 'permissions_screen.dart';
 import '../legal/legal_screen.dart';
 import '../legal/legal_state.dart';
@@ -138,6 +139,13 @@ class SettingsScreen extends ConsumerWidget {
             subtitle: const Text('See every permission Fyleon uses and switch each on or off'),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => Navigator.of(context).push(fadeSlideRoute(const PermissionsScreen())),
+          ),
+          ListTile(
+            leading: Icon(Icons.speed_rounded, color: scheme.primary),
+            title: const Text('Device compatibility'),
+            subtitle: const Text('What this phone can do: memory, Android version, audio features'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => Navigator.of(context).push(fadeSlideRoute(const DeviceCompatScreen())),
           ),
           ListTile(
             leading: Icon(Icons.gavel_rounded, color: scheme.primary),

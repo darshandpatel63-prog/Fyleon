@@ -1,0 +1,37 @@
+# Files and folders that do NOT belong to Fyleon (they came from other projects: Tuviboo / RemoteLinkDesk).
+# Found on 2026-12-01 in build #70: a zip of another project was imported into this repo and also overwrote pubspec.yaml,
+# pubspec.lock, analysis_options.yaml, .gitignore, README.md and HANDOVER.md. Actions > Remove foreign files deletes the paths below.
+# One path per line, relative to the repo root. Lines starting with # are ignored.
+.dart_tool
+.flutter-plugins-dependencies
+BLUEPRINT.md
+CODE_PROGRESS.md
+Cargo.lock
+Cargo.toml
+DECISIONS.md
+LICENSE.md
+STATUS.md
+android/README.md
+app
+assets/icons
+docs
+host
+ios
+lib/app
+lib/application
+lib/core/crypto
+lib/core/platform
+lib/domain
+rustfmt.toml
+scripts
+setup_once
+shared
+test/app
+test/application
+test/core
+test/security
+test/support
+tools
+tv
+wear
+web

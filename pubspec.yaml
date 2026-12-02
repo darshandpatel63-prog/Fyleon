@@ -1,40 +1,73 @@
-# Dependencies are added module by module AFTER each package's docs are
-# verified (ARCHITECTURE_FREEZE.md section 0). Do not add from memory.
-name: tuviboo
-description: Tuviboo - cute, secure family super-app.
-publish_to: none
-version: 0.0.1+1
+name: fyleon
+description: "Fyleon - open anything. Universal file viewer and editor."
+publish_to: "none"
+# version: <name>+<build>. The CI overrides the build number with the run number.
+version: 0.8.0+1
 
 environment:
-  sdk: ^3.13.0
+  sdk: ">=3.5.0 <4.0.0"
 
 dependencies:
   flutter:
     sdk: flutter
-  # Pinned exactly (security-critical). Verified on pub.dev 2026-10-21:
-  # latest, ~11 months old, verified publisher dint.dev, Apache-2.0. (D-054)
-  cryptography: 2.9.0
-  # AdMob (D-061). Exact pin. 9.1.0 = 2026-08-11 (≥14 days old); 9.2.0 is only
-  # days old, so NOT used yet. Android + iOS only (no Windows/Linux/macOS).
-  # Needs Flutter >= 3.38.1, Android minSdk 24 (from the plugin's own gradle).
-  google_mobile_ads: 9.1.0
-  # Device-key storage (D-075). Exact pin. Verified on pub.dev 2026-10-30:
-  # 11.2.0 published 2026-09-16 (44 days old), verified publisher
-  # steenbakker.dev, BSD-3-Clause, Android/iOS/Linux/macOS/Windows, Dart >=3.8.
-  # Needs Android minSdk 24 (same as AdMob). Android: resetOnError false +
-  # allowBackup false. Linux: libsecret + a running keyring.
-  flutter_secure_storage: 11.2.0
+  flutter_riverpod: ">=2.6.1 <3.0.0"
+  shared_preferences: ">=2.3.2 <3.0.0"
+  path: ^1.9.0
+  file_picker: ">=12.3.0 <14.0.0"
+  permission_handler: ">=11.3.1 <13.0.0"
+  google_mobile_ads: ">=6.0.0 <10.0.0"
+  # pdfrx 2.6.5+ is REQUIRED on Flutter 3.47 / Dart 3.13 (older pdfrx_engine does not compile).
+  pdfrx: ">=2.6.5 <3.0.0"
+  archive: ">=3.6.1 <5.0.0"
+  xml: ">=6.5.0 <7.0.0"
+  html: ">=0.15.4 <0.16.0"
+  flutter_highlight: ^0.7.0
+  highlight: ^0.7.0
+  markdown: ">=7.2.0 <8.0.0"
+  webview_flutter: ">=4.10.0 <5.0.0"
+  video_player: ">=2.9.0 <3.0.0"
+  path_provider: ">=2.1.4 <3.0.0"
+  crypto: ">=3.0.3 <4.0.0"
+  # Session 8
+  image: ">=4.2.0 <5.0.0" # photo editor (was already a transitive dependency)
+  just_audio: ">=0.9.40 <1.0.0" # audio engine (also plays the sound of videos in the background)
+  just_audio_background: ">=0.0.1-beta.13 <1.0.0" # notification + lock screen controls
+  qr_flutter: ">=4.1.0 <5.0.0" # Dash: QR code of the sender
+  mobile_scanner: ">=6.0.2 <9.0.0" # Dash: scan the QR code
+  # Session 20: GPS Camera
+  camera: ">=0.11.0 <1.0.0" # live preview + photo (CameraX on Android)
+  geolocator: ">=13.0.0 <15.0.0" # GPS position
+  geocoding: ">=3.0.0 <5.0.0" # coordinates -> address (the phone's own geocoder)
+  sensors_plus: ">=6.0.0 <8.0.0" # compass + level
+  # Session 25: Voice Recorder
+  record: ">=5.1.2 <7.0.0" # microphone recording (MediaRecorder / AudioRecord on Android)
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  flutter_lints: ">=5.0.0 <7.0.0"
 
 flutter:
   uses-material-design: true
   assets:
-    - assets/branding/
-    - assets/icons/navigation/
-    - assets/icons/features/
-    - assets/icons/file_types/
-    - assets/icons/notifications/
-    - assets/icons/notifications/mono/
+    - assets/icon/
+    - config/
+
+# Icon/splash generator CONFIG only. The tools are NOT dependencies on purpose:
+# flutter_native_splash was compiled against an old Android SDK and broke the
+# release build (checkReleaseAarMetadata). android.yml adds them temporarily
+# (flutter pub add/remove) when it creates the android/ folder.
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/icon.png"
+  adaptive_icon_background: "assets/icon/icon_background.png"
+  adaptive_icon_foreground: "assets/icon/icon_foreground.png"
+  adaptive_icon_monochrome: "assets/icon/icon_mono.png"
+
+flutter_native_splash:
+  color: "#4F46E5"
+  image: assets/icon/icon_foreground.png
+  android_12:
+    color: "#4F46E5"
+    image: assets/icon/icon_foreground.png

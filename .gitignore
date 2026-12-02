@@ -1,30 +1,32 @@
-# Build output
-/app/android/app/src/main/jniLibs/
-/target/
-**/target/
-__pycache__/
-*.pyc
-# Secrets must never be committed (keys, keystores, service accounts, env files)
-*.jks
-*.keystore
-*.p12
-*.pem
-*.key
-.env
-.env.*
-service-account*.json
-google-services.json
-GoogleService-Info.plist
-# OS and editor files
-.DS_Store
-Thumbs.db
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+build/
+coverage/
+*.iml
 .idea/
 .vscode/
-# Flutter generated build files
-app/build/
-app/.dart_tool/
-app/.flutter-plugins
-app/.flutter-plugins-dependencies
-app/.packages
-app/ios/Pods/
-app/.pub-cache/
+.DS_Store
+
+# Android
+android/.gradle/
+android/local.properties
+android/key.properties
+android/app/debug/
+android/app/profile/
+android/app/release/
+**/*.keystore
+**/*.jks
+*.jks
+*.keystore
+
+# Secrets: NEVER commit
+.env
+*.pem
+google-services.json.local
+secrets/
+dist/

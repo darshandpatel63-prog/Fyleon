@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../files/domain/file_item.dart';
@@ -190,30 +191,27 @@ List<Song> sortSongs(Iterable<Song> songs, MusicSort sort, DateTime now) {
   final list = songs.toList();
   int ms(Song s) => addedTimeOf(s.item, s.record, now, storeMs: s.storeAddedMs).time?.millisecondsSinceEpoch ?? 0;
   int cmpTitle(Song a, Song b) => a.displayTitle.toLowerCase().compareTo(b.displayTitle.toLowerCase());
-  switch (sort) {
-    case MusicSort.recentlyAdded:
-      list.sort((a, b) => ms(b).compareTo(ms(a)));
-    case MusicSort.oldestAdded:
-      list.sort((a, b) {
+  final int Function(Song, Song) primary = switch (sort) {
+    MusicSort.recentlyAdded => (a, b) => ms(b).compareTo(ms(a)),
+    MusicSort.oldestAdded => (a, b) {
         // unknown dates stay at the end in both directions
         final x = ms(a), y = ms(b);
         if (x == 0 && y != 0) return 1;
         if (y == 0 && x != 0) return -1;
         return x.compareTo(y);
-      });
-    case MusicSort.titleAz:
-      list.sort(cmpTitle);
-    case MusicSort.titleZa:
-      list.sort((a, b) => cmpTitle(b, a));
-    case MusicSort.recentlyPlayed:
-      list.sort((a, b) => (b.record?.lastPlayedMs ?? 0).compareTo(a.record?.lastPlayedMs ?? 0));
-    case MusicSort.mostPlayed:
-      list.sort((a, b) => (b.record?.playCount ?? 0).compareTo(a.record?.playCount ?? 0));
-    case MusicSort.largest:
-      list.sort((a, b) => b.item.size.compareTo(a.item.size));
-    case MusicSort.longestName:
-      list.sort((a, b) => b.item.name.length.compareTo(a.item.name.length));
-  }
+      },
+    MusicSort.titleAz => cmpTitle,
+    MusicSort.titleZa => (a, b) => cmpTitle(b, a),
+    MusicSort.recentlyPlayed => (a, b) => (b.record?.lastPlayedMs ?? 0).compareTo(a.record?.lastPlayedMs ?? 0),
+    MusicSort.mostPlayed => (a, b) => (b.record?.playCount ?? 0).compareTo(a.record?.playCount ?? 0),
+    MusicSort.largest => (a, b) => b.item.size.compareTo(a.item.size),
+    MusicSort.longestName => (a, b) => b.item.name.length.compareTo(a.item.name.length),
+  };
+  // ties are broken by the path, so the order is always the same (the queue must match what the list shows)
+  list.sort((a, b) {
+    final c = primary(a, b);
+    return c != 0 ? c : a.item.path.compareTo(b.item.path);
+  });
   return list;
 }
 
@@ -381,3 +379,8 @@ class AbLoop {
 
   String label() => a == null ? 'A-B repeat' : (b == null ? 'A ${clock(a!)}' : 'A ${clock(a!)} - B ${clock(b!)}');
 }
+
+
+/// Name of the cached cover picture of a song for the lock screen: the same song always gets the same file,
+/// different songs never share one. (Session 29)
+String coverFileName(String songPath) => '${md5.convert(utf8.encode(songPath))}.jpg';
