@@ -82,3 +82,24 @@ List<double> pushLevel(List<double> old, double v, {int max = 48}) {
   final next = [...old, v];
   return next.length > max ? next.sublist(next.length - max) : next;
 }
+
+
+/// Session 30 (M5b): recovery of interrupted recordings.
+/// While recording, the file has a hidden working name; when it is still there later, the recording was interrupted
+/// (app swiped away, phone restarted, battery died).
+final _workingName = RegExp(r'^\.recording_(\d+)\.(m4a|wav)$');
+
+bool isWorkingFileName(String name) => _workingName.hasMatch(name);
+
+/// The moment the interrupted recording was started (it is part of the working name), or null.
+DateTime? workingStartTime(String name) {
+  final m = _workingName.firstMatch(name);
+  if (m == null) return null;
+  final ms = int.tryParse(m.group(1)!);
+  return ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
+}
+
+String workingExtension(String name) => _workingName.firstMatch(name)?.group(2) ?? 'm4a';
+
+/// "Recovered recording 2026-11-29 10-13-05.m4a"
+String recoveredFileName(DateTime started, String extension) => 'Recovered ${recordingFileName(started, extension).replaceFirst('Recording', 'recording')}';

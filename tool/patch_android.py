@@ -527,6 +527,43 @@ def patch_audio_editor():
     print("audio editor ok (AudioEditor.kt)")
 
 
+def patch_recording_service():
+    """Session 30: foreground service of the voice recorder (microphone type) + its notification icon. Safe to run again."""
+    text = MANIFEST.read_text("utf-8")
+    for perm in ("FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MICROPHONE", "POST_NOTIFICATIONS", "RECORD_AUDIO"):
+        text = set_permission(text, perm, True)
+    if "fyleon-recording-service-v1" not in text:
+        end = text.rfind("</application>")
+        if end != -1:
+            service = """
+        <!-- fyleon-recording-service-v1: keeps the voice recorder alive with a visible notification -->
+        <service
+            android:name=".RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="microphone"/>
+    """
+            text = text[:end] + service + text[end:]
+        else:
+            print("WARNING: </application> not found, recording service skipped")
+    MANIFEST.write_text(text, "utf-8")
+
+    kotlin_root = ROOT / "android/app/src/main/kotlin"
+    mains = list(kotlin_root.rglob("MainActivity.kt")) if kotlin_root.exists() else []
+    src = (ROOT / "tool/templates/RecordingService.kt").read_text("utf-8")
+    dests = [m.parent / "RecordingService.kt" for m in mains] or [kotlin_root / "com/fyleon/app/RecordingService.kt"]
+    for d in dests:
+        d.parent.mkdir(parents=True, exist_ok=True)
+        d.write_text(src, "utf-8")
+    res_src = ROOT / "tool/templates/recording/res"
+    res_dst = ROOT / "android/app/src/main/res"
+    for f in sorted(res_src.rglob("*")):
+        if f.is_file():
+            out = res_dst / f.relative_to(res_src)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(f.read_bytes())
+    print("recording service ok (service, 4 permissions, icon)")
+
+
 MEDIA3_VERSION = "1.5.1"
 
 
@@ -577,4 +614,5 @@ if __name__ == "__main__":
     patch_gps_camera()
     patch_widgets()
     patch_audio_editor()
+    patch_recording_service()
     patch_media3()

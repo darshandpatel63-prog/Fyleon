@@ -112,8 +112,39 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
         val ch = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "fyleon/native")
         channel = ch
+        // Session 30: notification buttons of the voice-recording service (Pause / Resume / Stop) go to Dart
+        RecordingService.control = { cmd -> runOnUiThread { channel?.invokeMethod("recControl", cmd) } }
         ch.setMethodCallHandler { call, result ->
             when (call.method) {
+                // ---- Session 30: voice-recorder foreground service ----
+                "recServiceStart" -> {
+                    try {
+                        val i = Intent(this, RecordingService::class.java)
+                        i.action = RecordingService.ACTION_START
+                        if (Build.VERSION.SDK_INT >= 26) startForegroundService(i) else startService(i)
+                        result.success(true)
+                    } catch (e: Throwable) {
+                        result.success(false)
+                    }
+                }
+                "recServiceState" -> {
+                    RecordingService.instance?.setPaused(call.argument<Boolean>("paused") == true)
+                    result.success(RecordingService.instance != null)
+                }
+                "recServiceStop" -> {
+                    val svc = RecordingService.instance
+                    if (svc != null) {
+                        svc.shutDown()
+                    } else {
+                        try {
+                            val i = Intent(this, RecordingService::class.java)
+                            i.action = RecordingService.ACTION_STOP_SERVICE
+                            startService(i)
+                        } catch (e: Throwable) {
+                        }
+                    }
+                    result.success(true)
+                }
                 "takeFiles" -> {
                     synchronized(ready) {
                         val copy = ArrayList(ready)

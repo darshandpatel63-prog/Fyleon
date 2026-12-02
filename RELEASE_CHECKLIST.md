@@ -61,3 +61,7 @@ iOS/macOS: Apple Developer account, macOS runner, signing certs/profiles. Window
 - [ ] When the recorder service arrives (M5b): declare the microphone foreground-service type and the use case in the Play Console.
 - [ ] Store listing screenshots: Music library, Music player, Voice Recorder, Home widgets screen, the four widgets on a home screen.
 - [ ] Check on a real phone: widgets show the Fyleon logo on dark and light wallpapers; tap opens the feature when Fyleon is closed; GPS Camera widget still works.
+
+## Session 30 additions
+- [ ] Play Console > App content > Foreground service permissions: declare `FOREGROUND_SERVICE_MICROPHONE` (voice recorder; the user starts it, a notification is shown, user can stop it). Add a short demo video if asked.
+- [ ] Test the recording notification on Android 13, 14 and 15 phones (notification permission denied and granted).

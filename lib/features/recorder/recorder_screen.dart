@@ -58,6 +58,9 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
   List<FileItem> _files = const [];
   bool _loadingFiles = true;
   Future<void> _savingOnExit = Future<void>.value();
+  bool _serviceOn = false; // the foreground service (notification) is running: recording continues in the background
+  StreamSubscription<String>? _ctlSub;
+  List<File> _interrupted = const [];
 
   @override
   void initState() {
@@ -66,11 +69,19 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
     _profile = profileById(ref.read(sharedPrefsProvider).getString(_profileKey));
     _checkEncoders();
     _loadFiles();
+    // buttons of the recording notification
+    _ctlSub = NativeBridge.instance.onRecControl.listen((cmd) {
+      if (!mounted) return;
+      if (cmd == 'pause' && _state == _Rec.recording) _pause();
+      if (cmd == 'resume' && _state == _Rec.paused) _resume();
+      if (cmd == 'stop' && _state != _Rec.idle) _finish();
+    });
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _ctlSub?.cancel();
     _tick?.cancel();
     _ampSub?.cancel();
     if (_state != _Rec.idle) {
@@ -90,7 +101,7 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     // v1 has no recording service: the app must not pretend to record in the background
-    if ((s == AppLifecycleState.paused || s == AppLifecycleState.hidden) && _state == _Rec.recording) {
+    if (!_serviceOn && (s == AppLifecycleState.paused || s == AppLifecycleState.hidden) && _state == _Rec.recording) {
       _pause(auto: true);
     }
   }
@@ -134,20 +145,28 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
     try {
       final d = await _recordingsDir();
       final out = <FileItem>[];
+      final broken = <File>[];
       await for (final e in d.list(followLinks: false)) {
         if (e is! File) continue;
         final name = p.basename(e.path);
-        if (name.startsWith('.')) continue;
+        if (name.startsWith('.')) {
+          // a hidden working file that is not the one being recorded now = an interrupted recording
+          if (isWorkingFileName(name) && e.path != _workingPath && _state == _Rec.idle && e.lengthSync() > 0) broken.add(e);
+          continue;
+        }
         final it = FileItem.tryFromPath(e.path);
         if (it != null && (it.ext == 'm4a' || it.ext == 'wav')) out.add(it);
       }
       final stats = ref.read(musicStatsProvider);
       DateTime when(FileItem f) => addedTimeOf(f, stats.of(f.path), DateTime.now()).time ?? f.modified;
       out.sort((a, b) => when(b).compareTo(when(a)));
-      if (mounted) setState(() {
-        _files = out;
-        _loadingFiles = false;
-      });
+      if (mounted) {
+        setState(() {
+          _files = out;
+          _interrupted = broken;
+          _loadingFiles = false;
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _loadingFiles = false);
     }
@@ -180,7 +199,21 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
       );
       // the music must not keep playing into the recording
       await AudioEngine.instance.player.pause();
-      await _rec.start(config, path: path);
+      // Android 13+ needs the notification permission to SHOW the "Recording" notification (recording works without it)
+      await AudioEngine.instance.ensureNotificationPermission();
+      _serviceOn = await NativeBridge.instance.recServiceStart();
+      if (_serviceOn) {
+        // make sure the service really came up (Android can refuse it): only then may the recording go on in the background
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        _serviceOn = await NativeBridge.instance.recServiceState(false);
+      }
+      try {
+        await _rec.start(config, path: path);
+      } catch (e) {
+        if (_serviceOn) await NativeBridge.instance.recServiceStop();
+        _serviceOn = false;
+        rethrow;
+      }
       _workingPath = path;
       _clock
         ..reset()
@@ -205,6 +238,7 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
     try {
       await _rec.pause();
       _clock.stop();
+      if (_serviceOn) await NativeBridge.instance.recServiceState(true);
       if (mounted) {
         setState(() {
           _state = _Rec.paused;
@@ -218,6 +252,7 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
     try {
       await _rec.resume();
       _clock.start();
+      if (_serviceOn) await NativeBridge.instance.recServiceState(false);
       if (mounted) {
         setState(() {
           _state = _Rec.recording;
@@ -241,6 +276,10 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
     }
     _state = _Rec.idle;
     NativeBridge.instance.keepScreenOn(false);
+    if (_serviceOn) {
+      _serviceOn = false;
+      await NativeBridge.instance.recServiceStop();
+    }
     String? finalPath;
     if (out != null && File(out).existsSync() && File(out).lengthSync() > 0) {
       try {
@@ -300,6 +339,10 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
       await _rec.cancel();
     } catch (_) {}
     NativeBridge.instance.keepScreenOn(false);
+    if (_serviceOn) {
+      _serviceOn = false;
+      await NativeBridge.instance.recServiceStop();
+    }
     if (mounted) {
       setState(() {
         _state = _Rec.idle;
@@ -307,6 +350,77 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
         _note = 'Recording discarded.';
       });
     }
+  }
+
+  /// Interrupted recordings (the app was closed or the phone switched off while recording).
+  Widget _interruptedCard(ColorScheme scheme) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 18),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: scheme.tertiaryContainer, borderRadius: BorderRadius.circular(16)),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Icon(Icons.healing_rounded, color: scheme.onTertiaryContainer),
+              const SizedBox(width: 10),
+              Expanded(child: Text('Interrupted recording${_interrupted.length == 1 ? '' : 's'} found', style: TextStyle(fontWeight: FontWeight.w800, color: scheme.onTertiaryContainer))),
+            ]),
+            const SizedBox(height: 6),
+            Text('These were not finished properly. Recovering keeps what was written; a file cut off like this may not play on every phone.',
+                style: TextStyle(color: scheme.onTertiaryContainer, fontSize: 12.5)),
+            for (final f in _interrupted)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${dateTimeLabel(workingStartTime(p.basename(f.path)), DateTime.now())} · ${formatSize(f.lengthSync())}',
+                        style: TextStyle(color: scheme.onTertiaryContainer, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    TextButton(onPressed: () => _recover(f), child: const Text('Recover')),
+                    TextButton(onPressed: () => _dropInterrupted(f), child: const Text('Delete')),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _recover(File f) async {
+    final name = p.basename(f.path);
+    final started = workingStartTime(name) ?? DateTime.now();
+    final ext = workingExtension(name);
+    try {
+      var target = p.join(f.parent.path, recoveredFileName(started, ext));
+      var n = 1;
+      while (File(target).existsSync()) {
+        target = p.join(f.parent.path, recoveredFileName(started, ext).replaceFirst('.$ext', ' ($n).$ext'));
+        n++;
+      }
+      await f.rename(target);
+      await ref.read(musicStatsProvider.notifier).stamp(target, TimeSource.fyleonRecording);
+      try {
+        await NativeBridge.instance.scanFiles([target]);
+      } catch (_) {}
+      if (mounted) setState(() => _note = 'Recovered: ${p.basename(target)}');
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Could not recover this file.\n$e');
+    }
+    await _loadFiles();
+    ref.invalidate(storageScanProvider);
+  }
+
+  Future<void> _dropInterrupted(File f) async {
+    try {
+      await f.delete();
+    } catch (_) {}
+    await _loadFiles();
   }
 
   void _pickProfile(RecordProfile pr) {
@@ -433,9 +547,12 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
                   Text('${_profile.summary}\n${_profile.hint} · ${sizePerMinute(_profile)}', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
                   const SizedBox(height: 6),
                   Text(
-                    'Recording works while Fyleon is open. If you leave the app it pauses. Android shows its microphone indicator while recording.',
+                    _serviceOn
+                        ? 'Recording continues if you leave the app or switch the screen off. A notification with Pause and Stop stays visible while it records.'
+                        : 'While you record, a notification with Pause and Stop is shown and the recording continues in the background. If Android does not allow that, the recording pauses when you leave the app. Android also shows its microphone indicator.',
                     style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
                   ),
+                  if (_interrupted.isNotEmpty && !busy) _interruptedCard(scheme),
                   const SizedBox(height: 22),
                   Text('Your recordings', style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 6),

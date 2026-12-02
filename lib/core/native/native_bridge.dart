@@ -282,6 +282,10 @@ class NativeBridge {
 
   final _filesReady = StreamController<void>.broadcast();
   final _editProgress = StreamController<int>.broadcast();
+  final _recControl = StreamController<String>.broadcast();
+
+  /// Session 30: buttons of the recording notification: 'pause', 'resume' or 'stop'.
+  Stream<String> get onRecControl => _recControl.stream;
 
   /// Session 28: progress (0-100) of the running audio export.
   Stream<int> get onEditProgress => _editProgress.stream;
@@ -295,6 +299,7 @@ class NativeBridge {
   Future<dynamic> _onCall(MethodCall call) async {
     if (call.method == 'filesReady') _filesReady.add(null);
     if (call.method == 'routeReady') _routeReady.add(null);
+    if (call.method == 'recControl' && call.arguments is String) _recControl.add(call.arguments as String);
     if (call.method == 'editProgress' && call.arguments is num) _editProgress.add((call.arguments as num).toInt());
     if (call.method == 'pipChanged') {
       final a = call.arguments;
@@ -602,6 +607,16 @@ class NativeBridge {
       return const DeviceFacts();
     }
   }
+
+  /// Session 30: starts the voice-recorder foreground service (visible notification, keeps recording alive in the background).
+  /// false = Android refused; the recorder then works only while Fyleon is open.
+  Future<bool> recServiceStart() => _bool('recServiceStart');
+
+  /// Session 30: tells the notification that the recording is paused or running again.
+  Future<bool> recServiceState(bool paused) => _bool('recServiceState', {'paused': paused});
+
+  /// Session 30: removes the recording notification and stops the service.
+  Future<bool> recServiceStop() => _bool('recServiceStop');
 
   /// Session 28: waveform + overall peak of an audio file (decodes the whole file, so it takes a moment). null = could not be read.
   Future<AudioPeaks?> audioPeaks(String path, {int buckets = 240}) async {
