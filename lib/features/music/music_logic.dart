@@ -109,6 +109,16 @@ class MusicStats {
 
   MusicStats without(String path) => MusicStats(Map<String, MusicRecord>.from(map)..remove(path));
 
+  /// The history and Fyleon time of a song that was renamed / moved: they follow the file to its new path.
+  MusicStats moved(String oldPath, String newPath) {
+    final r = map[oldPath];
+    if (r == null || oldPath == newPath) return this;
+    final next = Map<String, MusicRecord>.from(map)
+      ..remove(oldPath)
+      ..[newPath] = r;
+    return MusicStats(next);
+  }
+
   static int _activity(MusicRecord r) => [r.addedAtMs ?? 0, r.lastPlayedMs ?? 0].reduce((a, b) => a > b ? a : b);
 
   String encode() => jsonEncode({for (final e in map.entries) e.key: e.value.toJson()});
@@ -169,7 +179,7 @@ String musicSortLabel(MusicSort s) => switch (s) {
 
 /// A song of the library: the file, its optional tags (filled lazily) and its history.
 class Song {
-  const Song(this.item, {this.title, this.artist, this.album, this.record, this.storeAddedMs});
+  const Song(this.item, {this.title, this.artist, this.album, this.record, this.storeAddedMs, this.trackNo});
 
   final FileItem item;
   final String? title;
@@ -180,11 +190,14 @@ class Song {
   /// DATE_ADDED from the Android media database in milliseconds (null = not known).
   final int? storeAddedMs;
 
+  /// Track number from the tag ("3" or "3/12" -> 3), null when unknown.
+  final int? trackNo;
+
   String get displayTitle => title ?? titleFromFileName(item.name);
   String get folder => p.basename(p.dirname(item.path));
 
   Song copyWith({String? title, String? artist, String? album, MusicRecord? record}) =>
-      Song(item, title: title ?? this.title, artist: artist ?? this.artist, album: album ?? this.album, record: record ?? this.record, storeAddedMs: storeAddedMs);
+      Song(item, title: title ?? this.title, artist: artist ?? this.artist, album: album ?? this.album, record: record ?? this.record, storeAddedMs: storeAddedMs, trackNo: trackNo);
 }
 
 List<Song> sortSongs(Iterable<Song> songs, MusicSort sort, DateTime now) {
@@ -384,3 +397,35 @@ class AbLoop {
 /// Name of the cached cover picture of a song for the lock screen: the same song always gets the same file,
 /// different songs never share one. (Session 29)
 String coverFileName(String songPath) => '${md5.convert(utf8.encode(songPath))}.jpg';
+
+
+/// "3" or "3/12" -> 3; anything else -> null.
+int? parseTrackNumber(String? raw) {
+  if (raw == null) return null;
+  final m = RegExp(r'^\s*(\d{1,4})').firstMatch(raw);
+  if (m == null) return null;
+  final n = int.parse(m.group(1)!);
+  return n > 0 ? n : null;
+}
+
+
+/// Volume (0..1) during the last [fade] of a sleep timer: full volume until [fade] is left, then a straight line down to silence.
+double sleepFadeVolume(Duration remaining, {Duration fade = const Duration(seconds: 15)}) {
+  if (remaining <= Duration.zero) return 0;
+  if (remaining >= fade) return 1;
+  return remaining.inMilliseconds / fade.inMilliseconds;
+}
+
+/// "Stops in 15 min" (rounded up to whole minutes, so it never says 0 while music still plays); "Stops in under 1 min".
+String sleepNoteFor(Duration remaining) {
+  if (remaining <= Duration.zero) return 'Stopping...';
+  final m = (remaining.inSeconds + 59) ~/ 60;
+  return m <= 1 ? 'Stops in under 1 min' : 'Stops in $m min';
+}
+
+/// "0.75x", "1x", "1.25x" (no trailing zeros).
+String speedLabel(double v) {
+  final r = (v * 100).round() / 100;
+  final t = r == r.roundToDouble() ? r.toStringAsFixed(0) : r.toString();
+  return '${t}x';
+}

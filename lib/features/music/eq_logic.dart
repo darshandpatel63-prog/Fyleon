@@ -178,3 +178,58 @@ bool sameGains(List<double> a, List<double> b, {double eps = 0.05}) {
   }
   return true;
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Session 32: separate equalizer settings for speaker / wired headphones / Bluetooth
+
+enum AudioRoute { speaker, wired, bluetooth }
+
+AudioRoute audioRouteFromName(String? n) => switch (n) {
+      'bluetooth' => AudioRoute.bluetooth,
+      'wired' => AudioRoute.wired,
+      _ => AudioRoute.speaker,
+    };
+
+String audioRouteLabel(AudioRoute r) => switch (r) {
+      AudioRoute.speaker => 'Phone speaker',
+      AudioRoute.wired => 'Wired headphones',
+      AudioRoute.bluetooth => 'Bluetooth',
+    };
+
+/// Equalizer settings kept separately for each output. [enabled] = the owner switched "separate settings" on.
+class RouteProfiles {
+  const RouteProfiles({this.enabled = false, this.routes = const {}});
+
+  final bool enabled;
+  final Map<AudioRoute, EqSettings> routes;
+
+  EqSettings? of(AudioRoute r) => routes[r];
+
+  RouteProfiles withRoute(AudioRoute r, EqSettings s) => RouteProfiles(enabled: enabled, routes: {...routes, r: s});
+
+  RouteProfiles withEnabled(bool on) => RouteProfiles(enabled: on, routes: routes);
+
+  String encode() => jsonEncode({'e': enabled, 'r': {for (final e in routes.entries) e.key.name: e.value.encode()}});
+
+  static RouteProfiles decode(String? raw) {
+    if (raw == null || raw.isEmpty) return const RouteProfiles();
+    try {
+      final j = jsonDecode(raw);
+      if (j is! Map) return const RouteProfiles();
+      final r = j['r'];
+      final routes = <AudioRoute, EqSettings>{};
+      if (r is Map) {
+        for (final e in r.entries) {
+          final name = e.key;
+          if (name is! String || e.value is! String) continue;
+          final route = AudioRoute.values.where((x) => x.name == name);
+          if (route.isEmpty) continue;
+          routes[route.first] = EqSettings.decode(e.value as String);
+        }
+      }
+      return RouteProfiles(enabled: j['e'] == true, routes: routes);
+    } catch (_) {
+      return const RouteProfiles();
+    }
+  }
+}

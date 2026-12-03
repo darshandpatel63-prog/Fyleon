@@ -120,3 +120,19 @@ String suggestPlaylistName(Iterable<String> paths) {
   final dirs = {for (final x in paths) p.basename(p.dirname(x))};
   return dirs.length == 1 && dirs.first.isNotEmpty ? dirs.first : '';
 }
+
+/// A playlist name for an import that is valid and not used yet: "Road trip", then "Road trip 2" ... (at most 40 letters).
+String uniquePlaylistName(String base, PlaylistStore store) {
+  var b = base.trim();
+  if (b.isEmpty) b = 'Imported playlist';
+  if (b.length > maxPlaylistNameLength) b = b.substring(0, maxPlaylistNameLength).trim();
+  if (store.validateName(b) == null) return b;
+  var n = 2;
+  while (true) {
+    final suffix = ' $n';
+    final cut = b.length + suffix.length > maxPlaylistNameLength ? b.substring(0, maxPlaylistNameLength - suffix.length).trim() : b;
+    final candidate = '$cut$suffix';
+    if (store.validateName(candidate) == null) return candidate;
+    n++;
+  }
+}

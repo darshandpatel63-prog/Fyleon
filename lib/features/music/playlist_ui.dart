@@ -1,12 +1,19 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
+import '../../core/native/native_bridge.dart';
 import '../../core/storage/prefs.dart';
 import '../../core/utils/list_utils.dart';
 import '../../shared/widgets/animations.dart';
 import '../../shared/widgets/empty_state.dart';
 import '../files/domain/file_item.dart';
+import 'm3u_logic.dart';
 import 'music_logic.dart';
 import 'music_player_screen.dart';
 import 'music_prefs.dart';
@@ -156,6 +163,12 @@ class PlaylistsTab extends ConsumerWidget {
             if (err != null && context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
           },
         ),
+        ListTile(
+          leading: CircleAvatar(backgroundColor: scheme.secondaryContainer, child: Icon(Icons.file_open_rounded, color: scheme.onSecondaryContainer)),
+          title: const Text('Import an M3U playlist file'),
+          subtitle: const Text('Songs that are not on this phone are skipped'),
+          onTap: () => _import(context, ref),
+        ),
         if (store.lists.isEmpty)
           const SizedBox(height: 280, child: EmptyState(icon: Icons.queue_music_rounded, title: 'No playlists yet', message: 'Make one here, or select songs in All and choose "Add to playlist".'))
         else
@@ -169,6 +182,62 @@ class PlaylistsTab extends ConsumerWidget {
             ),
       ],
     );
+  }
+}
+
+/// Picks an .m3u / .m3u8 file and makes a playlist of the songs that exist on this phone.
+Future<void> _import(BuildContext context, WidgetRef ref) async {
+  final messenger = ScaffoldMessenger.of(context);
+  PlatformFile? picked;
+  try {
+    picked = await FilePicker.pickFile();
+  } catch (_) {
+    messenger.showSnackBar(const SnackBar(content: Text('Could not open the file picker.')));
+    return;
+  }
+  final path = picked?.path;
+  if (path == null) return;
+  final ext = p.extension(path).toLowerCase();
+  if (ext != '.m3u' && ext != '.m3u8') {
+    messenger.showSnackBar(const SnackBar(content: Text('Choose a playlist file ending in .m3u or .m3u8')));
+    return;
+  }
+  try {
+    final text = const Utf8Decoder(allowMalformed: true).convert(File(path).readAsBytesSync());
+    final r = parseM3u(text, p.dirname(path));
+    final existing = [for (final x in r.paths) if (songExists(x)) x];
+    final missing = r.paths.length - existing.length + r.skipped;
+    if (existing.isEmpty) {
+      messenger.showSnackBar(const SnackBar(content: Text('None of the songs in this file were found on this phone.')));
+      return;
+    }
+    final store = ref.read(playlistsProvider);
+    final name = uniquePlaylistName(r.name ?? p.basenameWithoutExtension(path), store);
+    final notifier = ref.read(playlistsProvider.notifier);
+    final err = await notifier.create(name);
+    if (err != null) {
+      messenger.showSnackBar(SnackBar(content: Text(err)));
+      return;
+    }
+    final id = ref.read(playlistsProvider).lists.last.id;
+    final added = await notifier.add(id, existing);
+    messenger.showSnackBar(SnackBar(content: Text('Imported "$name": $added song${added == 1 ? '' : 's'}${missing > 0 ? ' ($missing not found)' : ''}.')));
+  } catch (e) {
+    messenger.showSnackBar(const SnackBar(content: Text('This playlist file could not be read.')));
+  }
+}
+
+/// Writes the playlist as an .m3u file and opens the share sheet.
+Future<void> _export(BuildContext context, Playlist list) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final dir = await getTemporaryDirectory();
+    final f = File(p.join(dir.path, '${safeFileName(list.name)}.m3u'));
+    await f.writeAsString(buildM3u(list.name, [for (final x in list.paths) if (songExists(x)) x]), flush: true);
+    final ok = await NativeBridge.instance.shareFiles([f.path]);
+    if (!ok) messenger.showSnackBar(const SnackBar(content: Text('Sharing is not available here.')));
+  } catch (_) {
+    messenger.showSnackBar(const SnackBar(content: Text('Could not write the playlist file.')));
   }
 }
 
@@ -203,6 +272,8 @@ class PlaylistScreen extends ConsumerWidget {
               if (v == 0) {
                 final name = await askPlaylistName(context, store, initial: list.name, exceptId: id, title: 'Rename playlist', ok: 'Rename');
                 if (name != null) await notifier.rename(id, name);
+              } else if (v == 2) {
+                await _export(context, list);
               } else if (v == 1) {
                 final ok = await showDialog<bool>(
                   context: context,
@@ -221,7 +292,7 @@ class PlaylistScreen extends ConsumerWidget {
                 }
               }
             },
-            itemBuilder: (_) => const [PopupMenuItem(value: 0, child: Text('Rename')), PopupMenuItem(value: 1, child: Text('Delete playlist'))],
+            itemBuilder: (_) => const [PopupMenuItem(value: 0, child: Text('Rename')), PopupMenuItem(value: 2, child: Text('Share as M3U file')), PopupMenuItem(value: 1, child: Text('Delete playlist'))],
           ),
         ],
       ),

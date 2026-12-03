@@ -20,6 +20,8 @@ import '../editor/audio_editor_screen.dart';
 import '../editor/merge_screen.dart';
 import '../recorder/recorder_screen.dart';
 import '../viewer/audio_engine.dart';
+import 'browse_logic.dart';
+import 'browse_ui.dart';
 import 'music_logic.dart';
 import 'music_player_screen.dart';
 import 'playlist_ui.dart';
@@ -54,12 +56,16 @@ class MusicLibraryScreen extends ConsumerStatefulWidget {
   ConsumerState<MusicLibraryScreen> createState() => _MusicLibraryScreenState();
 }
 
+/// What the Browse tab shows.
+enum _Browse { folders, albums, artists }
+
 class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with SingleTickerProviderStateMixin {
   late final TabController _tabs = TabController(length: 5, vsync: this)..addListener(() => setState(() {}));
   final _search = TextEditingController();
   bool _searching = false;
   MusicSort _sort = MusicSort.recentlyAdded;
   String? _folder;
+  _Browse _browse = _Browse.folders;
   final Set<String> _selected = {};
   final Set<String> _gone = {};
 
@@ -82,7 +88,7 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with Si
         if (!_gone.contains(it.path))
           () {
             final t = MusicMetaCache.instance.tagsNow(it.path);
-            return Song(it, title: t?.title, artist: t?.artist, album: t?.album, record: stats.of(it.path), storeAddedMs: dates[it.path]);
+            return Song(it, title: t?.title, artist: t?.artist, album: t?.album, record: stats.of(it.path), storeAddedMs: dates[it.path], trackNo: parseTrackNumber(t?.track));
           }(),
     ];
   }
@@ -205,6 +211,7 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with Si
     final stats = ref.watch(musicStatsProvider);
     final favs = ref.watch(favoritesProvider);
     final remote = ref.watch(remoteSettingsProvider);
+    ref.watch(tagIndexProvider); // rebuild while the tags of all songs are read in the background (Albums / Artists)
     final dates = ref.watch(mediaDatesProvider).valueOrNull ?? const <String, int>{};
     final all = _songs(scan.valueOrNull?.byCategory[FileCategory.audio] ?? const [], stats, dates);
     final selecting = _selected.isNotEmpty;
@@ -287,7 +294,7 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with Si
             controller: _tabs,
             isScrollable: true,
             tabAlignment: TabAlignment.start,
-            tabs: const [Tab(text: 'All'), Tab(text: 'Folders'), Tab(text: 'Recent'), Tab(text: 'Favorites'), Tab(text: 'Playlists')],
+            tabs: const [Tab(text: 'All'), Tab(text: 'Browse'), Tab(text: 'Recent'), Tab(text: 'Favorites'), Tab(text: 'Playlists')],
           ),
         ),
         body: Column(
@@ -326,19 +333,60 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with Si
       final inFolder = all.where((s) => p.dirname(s.item.path) == _folder).toList();
       return _list(inFolder, scheme, ref.read(remoteSettingsProvider), grouped: false, sorted: true, emptyTitle: 'This folder has no music');
     }
-    final folders = songFolders(all);
-    if (folders.isEmpty) return const EmptyState(icon: Icons.folder_open_rounded, title: 'No folders with music');
-    return ListView.builder(
-      itemCount: folders.length,
-      itemBuilder: (context, i) {
-        final f = folders[i];
-        return ListTile(
-          leading: Icon(Icons.folder_rounded, color: scheme.primary),
-          title: Text(p.basename(f.path), maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: Text('${f.count} song${f.count == 1 ? '' : 's'}'),
-          onTap: () => setState(() => _folder = f.path),
-        );
-      },
+    final tagState = ref.watch(tagIndexProvider);
+    final Widget body;
+    switch (_browse) {
+      case _Browse.folders:
+        final folders = songFolders(all);
+        body = folders.isEmpty
+            ? const EmptyState(icon: Icons.folder_open_rounded, title: 'No folders with music')
+            : ListView.builder(
+                itemCount: folders.length,
+                itemBuilder: (context, i) {
+                  final f = folders[i];
+                  return ListTile(
+                    leading: Icon(Icons.folder_rounded, color: scheme.primary),
+                    title: Text(p.basename(f.path), maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text('${f.count} song${f.count == 1 ? '' : 's'}'),
+                    onTap: () => setState(() => _folder = f.path),
+                  );
+                },
+              );
+      case _Browse.albums:
+        body = SongGroupList(groups: groupByAlbum(all.where((s) => songMatches(s, _search.text))), icon: Icons.album_rounded, emptyTitle: 'No albums');
+      case _Browse.artists:
+        body = SongGroupList(groups: groupByArtist(all.where((s) => songMatches(s, _search.text))), icon: Icons.person_rounded, emptyTitle: 'No artists');
+    }
+    final progress = tagProgressLabel(tagState.done, tagState.total);
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+          child: SegmentedButton<_Browse>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: _Browse.folders, label: Text('Folders'), icon: Icon(Icons.folder_rounded)),
+              ButtonSegment(value: _Browse.albums, label: Text('Albums'), icon: Icon(Icons.album_rounded)),
+              ButtonSegment(value: _Browse.artists, label: Text('Artists'), icon: Icon(Icons.person_rounded)),
+            ],
+            selected: {_browse},
+            onSelectionChanged: (v) {
+              setState(() => _browse = v.first);
+              if (v.first != _Browse.folders) ref.read(tagIndexProvider.notifier).start([for (final s in all) s.item.path]);
+            },
+          ),
+        ),
+        if (progress.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
+            child: Row(children: [
+              const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(width: 10),
+              Expanded(child: Text(progress, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5))),
+            ]),
+          ),
+        Expanded(child: body),
+      ],
     );
   }
 

@@ -20,6 +20,7 @@ import '../ads/banner_ad_widget.dart';
 import '../files/application/browse_controller.dart';
 import '../files/application/collections_providers.dart';
 import '../files/domain/file_item.dart';
+import '../editor/audio_editor_screen.dart';
 import '../music/music_logic.dart';
 import '../music/music_player_screen.dart';
 import '../music/music_prefs.dart';
@@ -474,6 +475,55 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
     Navigator.of(context).push(fadeSlideRoute(MusicPlayerScreen(songs: _files, index: _files.indexWhere((x) => x.path == f.path).clamp(0, _files.length - 1))));
   }
 
+  Future<void> _rename(FileItem f) async {
+    final ext = f.ext;
+    final dir = p.dirname(f.path);
+    final c = TextEditingController(text: p.basenameWithoutExtension(f.path));
+    String? error;
+    final typed = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => AlertDialog(
+          title: const Text('Rename recording'),
+          content: TextField(
+            controller: c,
+            autofocus: true,
+            decoration: InputDecoration(suffixText: '.$ext', errorText: error),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                final e = validateNewFileName(c.text, ext, (n) => File(p.join(dir, n)).existsSync(), currentName: p.basename(f.path));
+                if (e != null) {
+                  setSheet(() => error = e);
+                } else {
+                  Navigator.pop(ctx, c.text);
+                }
+              },
+              child: const Text('Rename'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (typed == null) return;
+    final target = p.join(dir, finalFileName(typed, ext));
+    if (target == f.path) return;
+    try {
+      await File(f.path).rename(target);
+      await ref.read(musicStatsProvider.notifier).move(f.path, target);
+      try {
+        await NativeBridge.instance.scanFiles([target]);
+      } catch (_) {}
+      if (mounted) setState(() => _note = 'Renamed to ${p.basename(target)}');
+    } catch (e) {
+      if (mounted) setState(() => _error = 'Could not rename this file.\n$e');
+    }
+    await _loadFiles();
+    ref.invalidate(storageScanProvider);
+  }
+
   Future<void> _delete(FileItem f) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -617,7 +667,28 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
                         title: Text(p.basenameWithoutExtension(f.path), maxLines: 1, overflow: TextOverflow.ellipsis),
                         subtitle: Text('${dateTimeLabel(addedTimeOf(f, stats.of(f.path), now).time, now)} · ${formatSize(f.size)}'),
                         onTap: busy ? null : () => _play(f),
-                        trailing: IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline_rounded), onPressed: busy ? null : () => _delete(f)),
+                        trailing: PopupMenuButton<int>(
+                          tooltip: 'More',
+                          enabled: !busy,
+                          onSelected: (v) {
+                            switch (v) {
+                              case 0:
+                                Navigator.of(context).push(fadeSlideRoute(AudioEditorScreen(item: f)));
+                              case 1:
+                                _rename(f);
+                              case 2:
+                                NativeBridge.instance.shareFiles([f.path]);
+                              case 3:
+                                _delete(f);
+                            }
+                          },
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 0, child: Text('Edit audio (trim, fade...)')),
+                            PopupMenuItem(value: 1, child: Text('Rename')),
+                            PopupMenuItem(value: 2, child: Text('Share')),
+                            PopupMenuItem(value: 3, child: Text('Delete')),
+                          ],
+                        ),
                       ),
                 ],
               ),

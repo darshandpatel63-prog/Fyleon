@@ -49,3 +49,5 @@ Tooltips on icon buttons, text scaling respected, contrast from Material color s
 - Audio editor: file name + size / length, waveform (110 px, selected part in the primary colour), range slider, Start / Length / End line, Preview button, Fade in / Fade out / Volume sliders (+ Normalise), quality chips, full-width Save; saving shows a progress bar with Cancel; result screen with a check mark, Play / Share, Edit again / Close and one large native ad.
 
 - Session 31: library tabs All / Folders / Recent / Favorites / Playlists; selection bar: favorite, add to playlist, merge (2+), share, trash; AppBar Tools menu; player chips row: A, B, Lyrics, A-B label; editor: mode selector (Keep it / Cut it out / Split) under the preview, Format chips (M4A / WAV); merge screen: draggable song list with numbers, gap chips, fades, volume, format.
+
+- Session 32: library tab 'Browse' = segmented Folders / Albums / Artists with a small progress line while tags are read; player chips row wraps (A, B, Lyrics, Queue + A-B label); More menu: sleep timer, Edit audio, Add to playlist, Speed and pitch, Skip silence; recordings have a three-dots menu.

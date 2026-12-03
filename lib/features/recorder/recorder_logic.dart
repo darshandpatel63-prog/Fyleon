@@ -130,3 +130,25 @@ String minutesLeftLabel(int minutes) {
   final h = minutes ~/ 60, m = minutes % 60;
   return m == 0 ? 'about $h h' : 'about $h h $m min';
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Session 32: renaming a recording
+
+/// The file name for what the owner typed: a typed ".m4a" / ".wav" is not doubled ("Lecture" and "Lecture.m4a" both give "Lecture.m4a").
+String finalFileName(String raw, String ext) {
+  var base = raw.trim();
+  if (base.toLowerCase().endsWith('.${ext.toLowerCase()}')) base = base.substring(0, base.length - ext.length - 1).trim();
+  return '$base.$ext';
+}
+
+/// A message for the owner when the new name cannot be used, null when it is fine. [currentName] (the file's present name) is allowed.
+String? validateNewFileName(String raw, String ext, bool Function(String candidate) exists, {String? currentName}) {
+  final name = finalFileName(raw, ext);
+  final base = name.substring(0, name.length - ext.length - 1);
+  if (base.isEmpty) return 'Write a name.';
+  if (RegExp(r'[\\/:*?"<>|\u0000-\u001f]').hasMatch(base)) return 'The name cannot contain / \\ : * ? " < > |';
+  if (base.startsWith('.')) return 'The name cannot start with a dot.';
+  if (base.length > 100) return 'The name can have at most 100 letters.';
+  if (name != currentName && exists(name)) return 'A file with this name already exists.';
+  return null;
+}

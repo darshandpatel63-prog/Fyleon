@@ -8,16 +8,64 @@ import '../viewer/audio_engine.dart';
 import 'eq_logic.dart';
 
 /// Equalizer settings of the owner (saved on this phone, OFF by default).
+/// Session 32: optionally kept separately for the phone speaker, wired headphones and Bluetooth. The state is always the settings
+/// that are active NOW (for the current output).
 class EqNotifier extends Notifier<EqSettings> {
   static const _key = 'eq_settings_v1';
+  static const _routeKey = 'eq_route_profiles_v1';
+
+  AudioRoute _route = AudioRoute.speaker;
+  RouteProfiles _profiles = const RouteProfiles();
+
+  AudioRoute get route => _route;
+
+  bool get perRoute => _profiles.enabled;
 
   @override
-  EqSettings build() => EqSettings.decode(ref.read(sharedPrefsProvider).getString(_key));
+  EqSettings build() {
+    final prefs = ref.read(sharedPrefsProvider);
+    _profiles = RouteProfiles.decode(prefs.getString(_routeKey));
+    return EqSettings.decode(prefs.getString(_key));
+  }
+
+  Future<void> _persist(EqSettings s) async {
+    final prefs = ref.read(sharedPrefsProvider);
+    if (_profiles.enabled) {
+      _profiles = _profiles.withRoute(_route, s);
+      await prefs.setString(_routeKey, _profiles.encode());
+    } else {
+      await prefs.setString(_key, s.encode());
+    }
+  }
 
   Future<void> set(EqSettings s) async {
     state = s;
-    await ref.read(sharedPrefsProvider).setString(_key, s.encode());
+    await _persist(s);
     await AudioEngine.instance.applyEq(s);
+  }
+
+  /// The sound now goes to another output (headphones plugged in, Bluetooth connected ...).
+  Future<void> routeChanged(AudioRoute r) async {
+    if (r == _route) return;
+    _route = r;
+    if (!_profiles.enabled) return;
+    // an output that has no settings of its own yet starts from what is active now
+    final s = _profiles.of(r) ?? state;
+    state = s;
+    await AudioEngine.instance.applyEq(s);
+  }
+
+  /// Switch "separate settings for each output" on or off. Switching on gives the current output the current settings.
+  Future<void> setPerRoute(bool on) async {
+    final prefs = ref.read(sharedPrefsProvider);
+    if (on) {
+      _profiles = _profiles.withEnabled(true).withRoute(_route, state);
+      await prefs.setString(_routeKey, _profiles.encode());
+    } else {
+      _profiles = _profiles.withEnabled(false);
+      await prefs.setString(_routeKey, _profiles.encode());
+      await prefs.setString(_key, state.encode());
+    }
   }
 }
 
@@ -176,6 +224,18 @@ class _EqSheetState extends ConsumerState<_EqSheet> {
                 Switch(value: s.enabled, onChanged: _loaded && b != null ? _toggle : null),
               ],
             ),
+            if (_loaded && b != null)
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Separate settings for each output'),
+                subtitle: Text('Now: ${audioRouteLabel(ref.read(eqProvider.notifier).route)}. Speaker, wired headphones and Bluetooth each remember their own settings.'),
+                value: ref.read(eqProvider.notifier).perRoute,
+                onChanged: (v) async {
+                  await ref.read(eqProvider.notifier).setPerRoute(v);
+                  if (mounted) setState(() {});
+                },
+              ),
             if (!_loaded)
               const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
             else if (b == null)

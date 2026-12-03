@@ -608,6 +608,16 @@ class NativeBridge {
     }
   }
 
+  /// Session 32: where the sound goes now: 'speaker', 'wired' or 'bluetooth'.
+  Future<String> audioRoute() async {
+    if (!isAndroid) return 'speaker';
+    try {
+      return (await _channel.invokeMethod<String>('audioRoute')) ?? 'speaker';
+    } catch (_) {
+      return 'speaker';
+    }
+  }
+
   /// Session 30: starts the voice-recorder foreground service (visible notification, keeps recording alive in the background).
   /// false = Android refused; the recorder then works only while Fyleon is open.
   Future<bool> recServiceStart() => _bool('recServiceStart');

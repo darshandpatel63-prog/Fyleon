@@ -474,6 +474,30 @@ class MainActivity : AudioServiceActivity() {
                         )
                     }
                 }
+                // Session 32: where the sound goes now: "bluetooth", "wired" (cable / USB headphones) or "speaker"
+                "audioRoute" -> {
+                    try {
+                        val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                        var route = "speaker"
+                        for (d in am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                            val t = d.type
+                            if (t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || t == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                                (Build.VERSION.SDK_INT >= 31 && (t == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET || t == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER))
+                            ) {
+                                route = "bluetooth"
+                                break
+                            }
+                            if (t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || t == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                                t == android.media.AudioDeviceInfo.TYPE_USB_HEADSET || t == android.media.AudioDeviceInfo.TYPE_USB_DEVICE
+                            ) {
+                                route = "wired"
+                            }
+                        }
+                        result.success(route)
+                    } catch (e: Throwable) {
+                        result.success("speaker")
+                    }
+                }
                 // Session 31: join / cut-out / merge / extract audio, m4a or wav
                 "audioExportSegments" -> {
                     val output = call.argument<String>("output")

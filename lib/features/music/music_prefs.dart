@@ -32,6 +32,12 @@ class MusicStatsNotifier extends Notifier<MusicStats> {
     return _save();
   }
 
+  /// A renamed file keeps its history and its real recording time.
+  Future<void> move(String oldPath, String newPath) {
+    state = state.moved(oldPath, newPath);
+    return _save();
+  }
+
   Future<void> forget(String path) {
     state = state.without(path);
     return _save();
@@ -52,6 +58,9 @@ class MusicMetaCache {
   final Map<String, Future<Uint8List?>> _artPending = {};
 
   AudioTags? tagsNow(String path) => _tags[path];
+
+  /// true once the tags of this song were asked for (the answer may still be "none").
+  bool hasTags(String path) => _tags.containsKey(path);
 
   Future<AudioTags?> tags(String path) {
     if (_tags.containsKey(path)) return Future.value(_tags[path]);
@@ -135,3 +144,38 @@ Future<Uri?> coverUriFor(String songPath) async {
     return null;
   }
 }
+
+
+/// Session 32: progress of reading the tags of ALL songs in the background (needed for Albums and Artists).
+class TagIndexState {
+  const TagIndexState(this.done, this.total);
+
+  final int done;
+  final int total;
+
+  bool get running => total > 0 && done < total;
+}
+
+class TagIndexNotifier extends Notifier<TagIndexState> {
+  int _run = 0;
+
+  @override
+  TagIndexState build() => const TagIndexState(0, 0);
+
+  /// Reads the tags of every song not read yet, 8 at a time (a new call replaces a running one).
+  Future<void> start(List<String> paths) async {
+    final run = ++_run;
+    final todo = [for (final p in paths) if (!MusicMetaCache.instance.hasTags(p)) p];
+    state = TagIndexState(0, todo.length);
+    var done = 0;
+    for (var i = 0; i < todo.length; i += 8) {
+      if (run != _run) return;
+      final end = i + 8 > todo.length ? todo.length : i + 8;
+      await Future.wait([for (final p in todo.sublist(i, end)) MusicMetaCache.instance.tags(p)]);
+      done += end - i;
+      state = TagIndexState(done, todo.length);
+    }
+  }
+}
+
+final tagIndexProvider = NotifierProvider<TagIndexNotifier, TagIndexState>(TagIndexNotifier.new);

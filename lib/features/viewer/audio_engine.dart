@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
@@ -5,6 +6,7 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../core/utils/platform_utils.dart';
 import '../music/eq_logic.dart';
+import '../music/music_logic.dart';
 
 /// One song of a queue (Session 25).
 class QueueSong {
@@ -119,6 +121,55 @@ class AudioEngine {
       initialPosition: start,
     );
     queuePaths = [path];
+  }
+
+  // ------------------------------------------------------------------ sleep timer (Session 32)
+  // Lives here, not in the player screen: it keeps counting when the screen is closed. The last 15 seconds fade out.
+  Timer? _sleepTimer;
+  StreamSubscription<int?>? _sleepIndexSub;
+  DateTime? _sleepEnd;
+
+  /// Text for the player ("Stops in 12 min", "Stops after this song"), null = no sleep timer.
+  final ValueNotifier<String?> sleepNote = ValueNotifier<String?>(null);
+
+  void cancelSleep() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepIndexSub?.cancel();
+    _sleepIndexSub = null;
+    _sleepEnd = null;
+    sleepNote.value = null;
+    player.setVolume(1.0);
+  }
+
+  void sleepIn(Duration d) {
+    cancelSleep();
+    final end = DateTime.now().add(d);
+    _sleepEnd = end;
+    sleepNote.value = sleepNoteFor(d);
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      final left = (_sleepEnd ?? end).difference(DateTime.now());
+      player.setVolume(sleepFadeVolume(left));
+      if (left <= Duration.zero) {
+        player.pause();
+        cancelSleep(); // also sets the volume back to full for the next time
+        return;
+      }
+      final note = sleepNoteFor(left);
+      if (note != sleepNote.value) sleepNote.value = note;
+    });
+  }
+
+  void sleepAfterThisSong() {
+    cancelSleep();
+    final at = player.currentIndex;
+    sleepNote.value = 'Stops after this song';
+    _sleepIndexSub = player.currentIndexStream.listen((i) {
+      if (i != at) {
+        player.pause();
+        cancelSleep();
+      }
+    });
   }
 
   /// Session 28: plays only [start]..[end] of a file (preview in the audio editor). just_audio_background allows one player only,

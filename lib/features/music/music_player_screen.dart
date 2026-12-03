@@ -17,6 +17,7 @@ import '../editor/audio_editor_screen.dart';
 import '../files/domain/file_item.dart';
 import '../viewer/audio_engine.dart';
 import '../viewer/viewer_prefs.dart';
+import 'eq_logic.dart';
 import 'eq_sheet.dart';
 import 'lyrics_sheet.dart';
 import 'music_logic.dart';
@@ -53,12 +54,12 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
   bool _ready = false;
   double _speed = 1.0;
   double? _drag;
-  Timer? _sleep;
-  bool _sleepAfterTrack = false;
-  String? _sleepNote;
+  double _pitch = 1.0;
+  bool _skipSilence = false;
   AbLoop _ab = AbLoop.none;
   StreamSubscription<Duration>? _posSub;
   Timer? _saveTimer;
+  Timer? _routeTimer;
 
   FileItem get _item => widget.songs[_current.clamp(0, widget.songs.length - 1)];
 
@@ -98,15 +99,16 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
         if (to != null) _p.seek(to);
       });
       _saveTimer = Timer.periodic(const Duration(seconds: 5), (_) => _saveQueue());
+      // headphones / Bluetooth plugged or unplugged: the equalizer follows the output when the owner asked for separate settings
+      _routeTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
+        final r = audioRouteFromName(await NativeBridge.instance.audioRoute());
+        if (mounted) await ref.read(eqProvider.notifier).routeChanged(r);
+      });
+      unawaited(NativeBridge.instance.audioRoute().then((n) => ref.read(eqProvider.notifier).routeChanged(audioRouteFromName(n))));
       setState(() => _ready = true);
       _onSong(_current, count: !same);
       _indexSub = _p.currentIndexStream.listen((i) {
         if (i == null || !mounted || i == _current) return;
-        if (_sleepAfterTrack) {
-          _sleepAfterTrack = false;
-          _sleepNote = null;
-          _p.pause();
-        }
         setState(() {
           _current = i;
           _ab = AbLoop.none;
@@ -138,8 +140,8 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
     _saveQueue();
     _posSub?.cancel();
     _saveTimer?.cancel();
+    _routeTimer?.cancel();
     _indexSub?.cancel();
-    _sleep?.cancel();
     // the song keeps playing: the player screen is only a view of the shared engine
     super.dispose();
   }
@@ -167,20 +169,92 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
     }
   }
 
-  void _setSleep(Duration? d, {bool afterTrack = false}) {
-    _sleep?.cancel();
-    _sleepAfterTrack = afterTrack;
-    if (d == null && !afterTrack) {
-      setState(() => _sleepNote = null);
-      return;
-    }
-    if (d != null) {
-      _sleep = Timer(d, () {
-        _p.pause();
-        if (mounted) setState(() => _sleepNote = null);
-      });
-    }
-    setState(() => _sleepNote = afterTrack ? 'Stops after this song' : 'Stops in ${d!.inMinutes} min');
+  /// Queue ("Up next"): all songs of this queue, the playing one marked; tap = jump there.
+  void _showQueue() {
+    final scheme = Theme.of(context).colorScheme;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.75),
+          child: StreamBuilder<int?>(
+            stream: _p.currentIndexStream,
+            builder: (context, snap) {
+              final cur = snap.data ?? _current;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Align(alignment: Alignment.centerLeft, child: Text('Queue · ${widget.songs.length} songs', style: Theme.of(context).textTheme.titleMedium))),
+                  Flexible(
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: widget.songs.length,
+                      itemBuilder: (context, i) {
+                        final it = widget.songs[i];
+                        final playing = i == cur;
+                        return ListTile(
+                          dense: true,
+                          selected: playing,
+                          leading: playing ? Icon(Icons.equalizer_rounded, color: scheme.primary) : SizedBox(width: 24, child: Center(child: Text('${i + 1}', style: TextStyle(color: scheme.onSurfaceVariant)))),
+                          title: Text(MusicMetaCache.instance.tagsNow(it.path)?.title ?? titleFromFileName(it.name), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onTap: () {
+                            _p.seek(Duration.zero, index: i);
+                            _p.play();
+                            Navigator.pop(ctx);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Speed and pitch sliders.
+  void _showSpeedPitch() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(children: [Expanded(child: Text('Speed and pitch', style: Theme.of(ctx).textTheme.titleLarge)), TextButton(onPressed: () {
+                  _p.setSpeed(1.0);
+                  _p.setPitch(1.0);
+                  setState(() {
+                    _speed = 1.0;
+                    _pitch = 1.0;
+                  });
+                  setSheet(() {});
+                }, child: const Text('Reset'))]),
+                Row(children: [const SizedBox(width: 56, child: Text('Speed')), Expanded(child: Slider(min: 0.5, max: 2.0, divisions: 30, value: _speed.clamp(0.5, 2.0).toDouble(), label: speedLabel(_speed), onChanged: (v) {
+                  _p.setSpeed(v);
+                  setState(() => _speed = v);
+                  setSheet(() {});
+                })), SizedBox(width: 52, child: Text(speedLabel(_speed), textAlign: TextAlign.end))]),
+                Row(children: [const SizedBox(width: 56, child: Text('Pitch')), Expanded(child: Slider(min: 0.7, max: 1.4, divisions: 14, value: _pitch.clamp(0.7, 1.4).toDouble(), label: speedLabel(_pitch), onChanged: (v) {
+                  _p.setPitch(v);
+                  setState(() => _pitch = v);
+                  setSheet(() {});
+                })), SizedBox(width: 52, child: Text(speedLabel(_pitch), textAlign: TextAlign.end))]),
+                Text('Pitch changes how high or low the voice sounds without changing the speed.', style: TextStyle(color: Theme.of(ctx).colorScheme.onSurfaceVariant, fontSize: 12)),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _share() async {
@@ -275,20 +349,25 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
             onSelected: (v) {
               switch (v) {
                 case 0:
-                  _setSleep(const Duration(minutes: 15));
+                  AudioEngine.instance.sleepIn(const Duration(minutes: 15));
                 case 1:
-                  _setSleep(const Duration(minutes: 30));
+                  AudioEngine.instance.sleepIn(const Duration(minutes: 30));
                 case 2:
-                  _setSleep(const Duration(minutes: 60));
+                  AudioEngine.instance.sleepIn(const Duration(minutes: 60));
                 case 3:
-                  _setSleep(null, afterTrack: true);
+                  AudioEngine.instance.sleepAfterThisSong();
                 case 4:
-                  _setSleep(null);
+                  AudioEngine.instance.cancelSleep();
                 case 5:
                   _p.pause();
                   Navigator.of(context).push(fadeSlideRoute(AudioEditorScreen(item: _item)));
                 case 6:
                   showAddToPlaylist(context, ref, [_item.path]);
+                case 7:
+                  _showSpeedPitch();
+                case 8:
+                  setState(() => _skipSilence = !_skipSilence);
+                  _p.setSkipSilenceEnabled(_skipSilence);
               }
             },
             itemBuilder: (_) => [
@@ -300,7 +379,10 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
               const PopupMenuItem(value: 1, child: Text('Stop in 30 min')),
               const PopupMenuItem(value: 2, child: Text('Stop in 60 min')),
               const PopupMenuItem(value: 3, child: Text('Stop after this song')),
-              if (_sleepNote != null) const PopupMenuItem(value: 4, child: Text('Turn sleep timer off')),
+              if (AudioEngine.instance.sleepNote.value != null) const PopupMenuItem(value: 4, child: Text('Turn sleep timer off')),
+              const PopupMenuDivider(),
+              const PopupMenuItem(value: 7, child: Text('Speed and pitch...')),
+              CheckedPopupMenuItem(value: 8, checked: _skipSilence, child: const Text('Skip silence')),
             ],
           ),
         ],
@@ -321,7 +403,10 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
                                 if (slots >= 1) const NativeMediaAd(key: ValueKey('music-native-top')),
                                 const SizedBox(height: 10),
                                 _ArtTile(path: _item.path, tags: _tags),
-                                _SongInfo(item: _item, tags: _tags, note: _sleepNote, scheme: scheme),
+                                ValueListenableBuilder<String?>(
+                                  valueListenable: AudioEngine.instance.sleepNote,
+                                  builder: (context, note, _) => _SongInfo(item: _item, tags: _tags, note: note, scheme: scheme),
+                                ),
                                 if (slots >= 2) const NativeMediaAd(key: ValueKey('music-native-bottom')),
                                 const SizedBox(height: 8),
                               ],
@@ -403,28 +488,20 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
                   ),
                 ],
               ),
-              // A-B repeat: loop a part of the song (Session 27)
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              // A-B repeat, lyrics, queue
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 6,
                 children: [
-                  ActionChip(
-                    avatar: const Icon(Icons.flag_rounded, size: 16),
-                    label: const Text('A'),
-                    onPressed: () => setState(() => _ab = _ab.setA(_p.position)),
-                  ),
-                  const SizedBox(width: 6),
-                  ActionChip(
-                    avatar: const Icon(Icons.flag_outlined, size: 16),
-                    label: const Text('B'),
-                    onPressed: () => setState(() => _ab = _ab.setB(_p.position)),
-                  ),
-                  const SizedBox(width: 6),
+                  ActionChip(avatar: const Icon(Icons.flag_rounded, size: 16), label: const Text('A'), onPressed: () => setState(() => _ab = _ab.setA(_p.position))),
+                  ActionChip(avatar: const Icon(Icons.flag_outlined, size: 16), label: const Text('B'), onPressed: () => setState(() => _ab = _ab.setB(_p.position))),
                   ActionChip(
                     avatar: const Icon(Icons.lyrics_outlined, size: 16),
                     label: const Text('Lyrics'),
                     onPressed: () => showLyricsSheet(context, _item.path, _tags?.title ?? titleFromFileName(_item.name)),
                   ),
-                  const SizedBox(width: 10),
+                  ActionChip(avatar: const Icon(Icons.queue_music_rounded, size: 16), label: const Text('Queue'), onPressed: _showQueue),
                   Text(_ab.label(), style: TextStyle(fontSize: 12.5, color: _ab.active ? scheme.primary : scheme.onSurfaceVariant, fontWeight: _ab.active ? FontWeight.w700 : FontWeight.w400)),
                   if (_ab.a != null) IconButton(tooltip: 'Clear A-B', visualDensity: VisualDensity.compact, icon: const Icon(Icons.close_rounded, size: 18), onPressed: () => setState(() => _ab = AbLoop.none)),
                 ],
