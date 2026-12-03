@@ -474,6 +474,34 @@ class MainActivity : AudioServiceActivity() {
                         )
                     }
                 }
+                // Session 31: join / cut-out / merge / extract audio, m4a or wav
+                "audioExportSegments" -> {
+                    val output = call.argument<String>("output")
+                    val raw = call.argument<List<Map<String, Any?>>>("segments")
+                    if (output == null || raw == null || raw.isEmpty()) {
+                        result.success(hashMapOf<String, Any?>("ok" to false, "error" to "missing data"))
+                    } else {
+                        val segs = raw.map { m ->
+                            AudioEditor.Segment(
+                                (m["path"] as? String) ?: "",
+                                (m["startMs"] as? Number)?.toLong() ?: 0L,
+                                (m["endMs"] as? Number)?.toLong() ?: 0L,
+                            )
+                        }
+                        AudioEditor.exportSegments(
+                            segs,
+                            output,
+                            call.argument<String>("format") ?: "m4a",
+                            (call.argument<Number>("bitrate") ?: 128000).toInt(),
+                            (call.argument<Number>("gapMs") ?: 0).toLong(),
+                            (call.argument<Number>("fadeInMs") ?: 0).toLong(),
+                            (call.argument<Number>("fadeOutMs") ?: 0).toLong(),
+                            (call.argument<Number>("gainDb") ?: 0).toDouble(),
+                            { pct -> runOnUiThread { channel?.invokeMethod("editProgress", pct) } },
+                            { ok, err -> runOnUiThread { result.success(hashMapOf<String, Any?>("ok" to ok, "error" to err)) } },
+                        )
+                    }
+                }
                 "audioExportCancel" -> {
                     AudioEditor.cancelled = true
                     result.success(true)

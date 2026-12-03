@@ -103,3 +103,116 @@ String bitrateChoiceLabel(int bps) => '${bps ~/ 1000} kbps';
 
 /// Rough size of the saved file in bytes.
 int estimateBytes(int lengthMs, int bitrate) => (lengthMs / 1000 * bitrate / 8).round();
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Session 31: segments (merge, cut-out, split, extract audio) and WAV output
+
+/// One piece of a job: [startMs, endMs) of a file.
+class AudioSegment {
+  const AudioSegment(this.path, this.startMs, this.endMs);
+
+  final String path;
+  final int startMs;
+  final int endMs;
+
+  int get lengthMs => endMs - startMs;
+
+  Map<String, Object> toMap() => {'path': path, 'startMs': startMs, 'endMs': endMs};
+}
+
+enum ExportFormat { m4a, wav }
+
+extension ExportFormatInfo on ExportFormat {
+  String get ext => this == ExportFormat.wav ? 'wav' : 'm4a';
+
+  String get label => this == ExportFormat.wav ? 'WAV (large, no quality loss)' : 'M4A (AAC, small)';
+
+  String get shortLabel => this == ExportFormat.wav ? 'WAV' : 'M4A';
+}
+
+/// What is left of a song when the part [cutStartMs, cutEndMs) is taken out: the piece before and the piece after,
+/// each only if it is at least half a second long. Empty list = nothing would be left.
+List<AudioSegment> cutOutSegments(String path, int durationMs, int cutStartMs, int cutEndMs) {
+  final out = <AudioSegment>[];
+  if (cutStartMs >= 500) out.add(AudioSegment(path, 0, cutStartMs));
+  if (durationMs - cutEndMs >= 500) out.add(AudioSegment(path, cutEndMs, durationMs));
+  return out;
+}
+
+/// Split a song at [atMs] into two parts. null when one side would be shorter than half a second.
+({AudioSegment first, AudioSegment second})? splitSegments(String path, int durationMs, int atMs) {
+  if (atMs < 500 || durationMs - atMs < 500) return null;
+  return (first: AudioSegment(path, 0, atMs), second: AudioSegment(path, atMs, durationMs));
+}
+
+/// "Song (part 1).m4a" style names that never overwrite an existing file.
+String partFileName(String originalName, int part, String ext, bool Function(String candidate) exists) {
+  final base = p.basenameWithoutExtension(originalName);
+  var name = '$base (part $part).$ext';
+  var n = 2;
+  while (exists(name)) {
+    name = '$base (part $part, $n).$ext';
+    n++;
+  }
+  return name;
+}
+
+/// Like [editedFileName] but for any extension (m4a or wav).
+String editedFileNameFor(String originalName, String ext, bool Function(String candidate) exists) {
+  final base = p.basenameWithoutExtension(originalName);
+  var name = '$base (edited).$ext';
+  var n = 2;
+  while (exists(name)) {
+    name = '$base (edited $n).$ext';
+    n++;
+  }
+  return name;
+}
+
+/// "Merged (3 songs).m4a", then "Merged (3 songs 2).m4a" ...
+String mergedFileName(int count, String ext, bool Function(String candidate) exists) {
+  var name = 'Merged ($count songs).$ext';
+  var n = 2;
+  while (exists(name)) {
+    name = 'Merged ($count songs $n).$ext';
+    n++;
+  }
+  return name;
+}
+
+/// Silence between merged songs (milliseconds).
+const mergeGaps = <int>[0, 500, 1000, 2000];
+
+String gapLabel(int ms) => ms == 0 ? 'No gap' : '${ms / 1000} s gap';
+
+/// Merge several songs into one file.
+class MergePlan {
+  const MergePlan({required this.segments, this.gapMs = 0, this.fadeInMs = 0, this.fadeOutMs = 0, this.gainDb = 0});
+
+  final List<AudioSegment> segments;
+  final int gapMs;
+  final int fadeInMs;
+  final int fadeOutMs;
+  final double gainDb;
+
+  int get totalMs => segments.fold<int>(0, (a, s) => a + s.lengthMs) + gapMs * (segments.length > 1 ? segments.length - 1 : 0);
+
+  String? validate() {
+    if (segments.length < 2) return 'Choose at least two songs to merge.';
+    for (final s in segments) {
+      if (s.lengthMs < 500) return 'A song is too short or its length is unknown: ${p.basename(s.path)}';
+    }
+    if (gapMs < 0 || gapMs > 5000) return 'The gap must be between 0 and 5 seconds.';
+    if (totalMs > 6 * 3600 * 1000) return 'The result would be longer than 6 hours.';
+    if (fadeInMs < 0 || fadeOutMs < 0 || fadeInMs + fadeOutMs > totalMs) return 'The fades are longer than the result.';
+    if (gainDb < -24 || gainDb > 24) return 'The volume change must stay between -24 and +24 dB.';
+    return null;
+  }
+}
+
+/// Rough WAV size (16-bit PCM) when the real format is not known yet: CD quality stereo unless told otherwise.
+int estimateWavBytes(int lengthMs, {int sampleRate = 44100, int channels = 2}) => (lengthMs / 1000 * sampleRate * channels * 2).round();
+
+/// Size estimate for the chosen format.
+int estimateFormatBytes(ExportFormat f, int lengthMs, int bitrate, {int sampleRate = 44100, int channels = 2}) =>
+    f == ExportFormat.wav ? estimateWavBytes(lengthMs, sampleRate: sampleRate, channels: channels) : estimateBytes(lengthMs, bitrate);

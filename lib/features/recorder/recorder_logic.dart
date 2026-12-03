@@ -103,3 +103,30 @@ String workingExtension(String name) => _workingName.firstMatch(name)?.group(2) 
 
 /// "Recovered recording 2026-11-29 10-13-05.m4a"
 String recoveredFileName(DateTime started, String extension) => 'Recovered ${recordingFileName(started, extension).replaceFirst('Recording', 'recording')}';
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Session 31: free-space guard
+
+enum StorageLevel { ok, low, critical }
+
+const criticalFreeBytes = 50 * 1024 * 1024;
+const lowFreeBytes = 300 * 1024 * 1024;
+
+/// critical: under 50 MB (recording must stop), low: under 300 MB (warn), otherwise ok.
+StorageLevel storageLevel(int freeBytes) => freeBytes < criticalFreeBytes ? StorageLevel.critical : (freeBytes < lowFreeBytes ? StorageLevel.low : StorageLevel.ok);
+
+/// How many whole minutes can still be recorded with [profile] before the free space gets critical (never negative).
+int minutesLeft(int freeBytes, RecordProfile profile) {
+  final usable = freeBytes - criticalFreeBytes;
+  if (usable <= 0 || profile.bytesPerMinute <= 0) return 0;
+  return usable ~/ profile.bytesPerMinute;
+}
+
+/// "less than 1 min" / "about 45 min" / "about 2 h 10 min" / "more than 24 h"
+String minutesLeftLabel(int minutes) {
+  if (minutes < 1) return 'less than 1 min';
+  if (minutes >= 24 * 60) return 'more than 24 h';
+  if (minutes < 60) return 'about $minutes min';
+  final h = minutes ~/ 60, m = minutes % 60;
+  return m == 0 ? 'about $h h' : 'about $h h $m min';
+}

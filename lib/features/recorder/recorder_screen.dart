@@ -61,6 +61,10 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
   bool _serviceOn = false; // the foreground service (notification) is running: recording continues in the background
   StreamSubscription<String>? _ctlSub;
   List<File> _interrupted = const [];
+  int? _freeBytes; // free space where the recordings are saved (null = unknown)
+  bool _checkingSpace = false;
+  int _ticks = 0;
+  String? _stoppedReason;
 
   @override
   void initState() {
@@ -141,9 +145,18 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
     return d;
   }
 
+  Future<void> _refreshSpace([Directory? dir]) async {
+    try {
+      final d = dir ?? await _recordingsDir();
+      final info = await NativeBridge.instance.storageInfo(d.path);
+      if (mounted) setState(() => _freeBytes = info?.free);
+    } catch (_) {}
+  }
+
   Future<void> _loadFiles() async {
     try {
       final d = await _recordingsDir();
+      unawaited(_refreshSpace(d));
       final out = <FileItem>[];
       final broken = <File>[];
       await for (final e in d.list(followLinks: false)) {
@@ -179,6 +192,13 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
       _error = null;
       _note = null;
     });
+    // free space first: a recording needs room, and a full phone must not lose it
+    await _refreshSpace();
+    final free = _freeBytes;
+    if (free != null && storageLevel(free) == StorageLevel.critical) {
+      if (mounted) setState(() => _error = 'Not enough free space on this phone (less than 50 MB). Free some space and try again.');
+      return;
+    }
     final status = await Permission.microphone.request();
     if (!status.isGranted) {
       if (!mounted) return;
@@ -224,13 +244,34 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
         if (mounted && _state == _Rec.recording) setState(() => _levels = pushLevel(_levels, levelFromDb(a.current)));
       });
       _tick?.cancel();
+      _ticks = 0;
+      _stoppedReason = null;
       _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
-        if (mounted && _state == _Rec.recording) setState(() {});
+        if (!mounted) return;
+        if (_state == _Rec.recording) setState(() {});
+        // every 5 seconds: is there still room? (also while paused, other apps may fill the phone)
+        if (++_ticks % 20 == 0) _guardSpace();
       });
       NativeBridge.instance.keepScreenOn(true);
       if (mounted) setState(() => _state = _Rec.recording);
     } catch (e) {
       if (mounted) setState(() => _error = 'Recording could not start on this phone.\n$e');
+    }
+  }
+
+  /// Stops and saves the recording when the phone is almost full (what was recorded so far is kept).
+  Future<void> _guardSpace() async {
+    if (_checkingSpace || _state == _Rec.idle) return;
+    _checkingSpace = true;
+    try {
+      await _refreshSpace();
+      final free = _freeBytes;
+      if (free != null && storageLevel(free) == StorageLevel.critical && _state != _Rec.idle) {
+        _stoppedReason = 'Recording stopped because the phone is almost out of space. What was recorded is saved.';
+        await _finish();
+      }
+    } finally {
+      _checkingSpace = false;
     }
   }
 
@@ -312,7 +353,7 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
     if (!silent) {
       setState(() {
         _levels = const [];
-        _note = finalPath == null ? 'Nothing was recorded.' : 'Saved: ${p.basename(finalPath)} (${recordClock(started)})';
+        _note = _stoppedReason ?? (finalPath == null ? 'Nothing was recorded.' : 'Saved: ${p.basename(finalPath)} (${recordClock(started)})');
       });
     }
     await _loadFiles();
@@ -545,6 +586,14 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
                   ),
                   const SizedBox(height: 6),
                   Text('${_profile.summary}\n${_profile.hint} · ${sizePerMinute(_profile)}', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+                  if (_freeBytes != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Free space: ${formatSize(_freeBytes!)} · room for ${minutesLeftLabel(minutesLeft(_freeBytes!, _profile))} of this quality'
+                      '${storageLevel(_freeBytes!) == StorageLevel.low ? ' (low: free some space soon)' : ''}',
+                      style: TextStyle(color: storageLevel(_freeBytes!) == StorageLevel.ok ? scheme.onSurfaceVariant : scheme.error, fontSize: 12.5, fontWeight: storageLevel(_freeBytes!) == StorageLevel.ok ? FontWeight.w400 : FontWeight.w700),
+                    ),
+                  ],
                   const SizedBox(height: 6),
                   Text(
                     _serviceOn

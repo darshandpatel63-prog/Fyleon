@@ -47,3 +47,5 @@ Tooltips on icon buttons, text scaling respected, contrast from Material color s
 - Widgets: rounded 22 dp gradient card (video orange, gallery pink-violet, music violet-indigo, recorder red-rose), the symbol with the Fyleon logo inside it, wide layout adds the name.
 
 - Audio editor: file name + size / length, waveform (110 px, selected part in the primary colour), range slider, Start / Length / End line, Preview button, Fade in / Fade out / Volume sliders (+ Normalise), quality chips, full-width Save; saving shows a progress bar with Cancel; result screen with a check mark, Play / Share, Edit again / Close and one large native ad.
+
+- Session 31: library tabs All / Folders / Recent / Favorites / Playlists; selection bar: favorite, add to playlist, merge (2+), share, trash; AppBar Tools menu; player chips row: A, B, Lyrics, A-B label; editor: mode selector (Keep it / Cut it out / Split) under the preview, Format chips (M4A / WAV); merge screen: draggable song list with numbers, gap chips, fades, volume, format.

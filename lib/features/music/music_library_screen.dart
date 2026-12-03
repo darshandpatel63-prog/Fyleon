@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
@@ -15,10 +16,13 @@ import '../files/application/collections_providers.dart';
 import '../files/data/trash_service.dart';
 import '../files/domain/file_category.dart';
 import '../files/domain/file_item.dart';
+import '../editor/audio_editor_screen.dart';
+import '../editor/merge_screen.dart';
 import '../recorder/recorder_screen.dart';
 import '../viewer/audio_engine.dart';
 import 'music_logic.dart';
 import 'music_player_screen.dart';
+import 'playlist_ui.dart';
 import 'music_prefs.dart';
 
 /// One row of the library list.
@@ -51,7 +55,7 @@ class MusicLibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(length: 4, vsync: this)..addListener(() => setState(() {}));
+  late final TabController _tabs = TabController(length: 5, vsync: this)..addListener(() => setState(() {}));
   final _search = TextEditingController();
   bool _searching = false;
   MusicSort _sort = MusicSort.recentlyAdded;
@@ -133,6 +137,34 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with Si
     _toast(moved == 0 ? 'Nothing could be moved.' : 'Moved $moved to Trash');
   }
 
+  /// Merge the selected songs (order = the order in the list; the merge screen lets the owner drag them).
+  void _merge(List<Song> all) {
+    final items = [for (final s in all) if (_selected.contains(s.item.path)) s.item];
+    if (items.length < 2) return;
+    setState(_selected.clear);
+    Navigator.of(context).push(fadeSlideRoute(MergeScreen(items: items)));
+  }
+
+  /// Pick a video and open the audio editor on it (the editor reads the sound track of any file).
+  Future<void> _extractFromVideo() async {
+    PlatformFile? picked;
+    try {
+      picked = await FilePicker.pickFile();
+    } catch (_) {
+      _toast('Could not open the file picker.');
+      return;
+    }
+    final path = picked?.path;
+    if (path == null) return;
+    final item = FileItem.tryFromPath(path);
+    if (item == null) {
+      _toast('File not found.');
+      return;
+    }
+    if (!mounted) return;
+    Navigator.of(context).push(fadeSlideRoute(AudioEditorScreen(item: item)));
+  }
+
   // ------------------------------------------------------------------ rows
 
   List<_Row> _rows(List<Song> songs, {required bool grouped, required RemoteSettings remote}) {
@@ -208,6 +240,17 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with Si
           actions: [
             if (selecting) ...[
               IconButton(tooltip: 'Favorite', icon: const Icon(Icons.favorite_border_rounded), onPressed: () => _favorite(all)),
+              IconButton(
+                tooltip: 'Add to playlist',
+                icon: const Icon(Icons.playlist_add_rounded),
+                onPressed: () async {
+                  final chosen = [for (final s in all) if (_selected.contains(s.item.path)) s.item.path];
+                  await showAddToPlaylist(context, ref, chosen);
+                  if (mounted) setState(_selected.clear);
+                },
+              ),
+              if (_selected.length >= 2)
+                IconButton(tooltip: 'Merge into one file', icon: const Icon(Icons.merge_rounded), onPressed: () => _merge(all)),
               IconButton(tooltip: 'Share', icon: const Icon(Icons.share_rounded), onPressed: _share),
               IconButton(tooltip: 'Move to Trash', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete),
             ] else ...[
@@ -231,13 +274,20 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with Si
                 icon: const Icon(Icons.mic_rounded),
                 onPressed: () => Navigator.of(context).push(fadeSlideRoute(const RecorderScreen())),
               ),
+              PopupMenuButton<int>(
+                tooltip: 'Tools',
+                onSelected: (v) {
+                  if (v == 0) _extractFromVideo();
+                },
+                itemBuilder: (_) => const [PopupMenuItem(value: 0, child: Text('Extract audio from a video...'))],
+              ),
             ],
           ],
           bottom: TabBar(
             controller: _tabs,
             isScrollable: true,
             tabAlignment: TabAlignment.start,
-            tabs: const [Tab(text: 'All'), Tab(text: 'Folders'), Tab(text: 'Recent'), Tab(text: 'Favorites')],
+            tabs: const [Tab(text: 'All'), Tab(text: 'Folders'), Tab(text: 'Recent'), Tab(text: 'Favorites'), Tab(text: 'Playlists')],
           ),
         ),
         body: Column(
@@ -259,6 +309,7 @@ class _MusicLibraryScreenState extends ConsumerState<MusicLibraryScreen> with Si
                           emptyTitle: 'Nothing played yet',
                         ),
                         _list(all.where((s) => favs.contains(s.item.path)).toList(), scheme, remote, grouped: false, sorted: true, emptyTitle: 'No favorites yet'),
+                        const PlaylistsTab(),
                       ],
                     ),
             ),

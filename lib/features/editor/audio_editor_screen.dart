@@ -18,6 +18,7 @@ import '../ads/banner_ad_widget.dart';
 import '../ads/native_media_ad.dart';
 import '../files/application/collections_providers.dart';
 import '../files/domain/file_item.dart';
+import '../files/domain/file_kind.dart';
 import '../music/music_logic.dart';
 import '../music/music_player_screen.dart';
 import '../music/music_prefs.dart';
@@ -36,6 +37,16 @@ class AudioEditorScreen extends ConsumerStatefulWidget {
   ConsumerState<AudioEditorScreen> createState() => _AudioEditorScreenState();
 }
 
+/// What "Save" does with the selected part.
+enum _Mode { keep, cutOut, split }
+
+class _Job {
+  const _Job(this.segments, this.name);
+
+  final List<AudioSegment> segments;
+  final String name;
+}
+
 class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
   int _durMs = 0;
   AudioPeaks? _peaks;
@@ -48,8 +59,9 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
   StreamSubscription<int>? _progSub;
   String? _error;
   String? _note;
-  String? _savedPath;
-  int _savedSize = 0;
+  _Mode _mode = _Mode.keep;
+  ExportFormat _format = ExportFormat.m4a;
+  List<({String path, int size})> _saved = const [];
   EditPlan? _savedPlan;
 
   @override
@@ -159,13 +171,50 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
     return r == true;
   }
 
+  /// The files this Save will make (null + error message when it cannot be done).
+  ({List<_Job>? jobs, String? error}) _buildJobs(String dirPath) {
+    final path = widget.item.path;
+    bool exists(String n) => File(p.join(dirPath, n)).existsSync();
+    final plan = _plan;
+    final ext = _format.ext;
+    switch (_mode) {
+      case _Mode.keep:
+        return (jobs: [_Job([AudioSegment(path, plan.startMs, plan.endMs)], editedFileNameFor(widget.item.name, ext, exists))], error: null);
+      case _Mode.cutOut:
+        final segs = cutOutSegments(path, _durMs, plan.startMs, plan.endMs);
+        if (segs.isEmpty) return (jobs: null, error: 'Nothing would be left. Select only a part of the song to cut out.');
+        return (jobs: [_Job(segs, editedFileNameFor(widget.item.name, ext, exists))], error: null);
+      case _Mode.split:
+        final sp = splitSegments(path, _durMs, plan.startMs);
+        if (sp == null) return (jobs: null, error: 'Move the Start handle to where you want to split (at least half a second from both ends).');
+        final n1 = partFileName(widget.item.name, 1, ext, exists);
+        final n2 = partFileName(widget.item.name, 2, ext, (n) => n == n1 || exists(n));
+        return (jobs: [_Job([sp.first], n1), _Job([sp.second], n2)], error: null);
+    }
+  }
+
+  /// Length of the result of one job in milliseconds.
+  int _resultMs() => switch (_mode) {
+        _Mode.keep => _plan.lengthMs,
+        _Mode.cutOut => _durMs - _plan.lengthMs,
+        _Mode.split => _durMs,
+      };
+
   Future<void> _save() async {
-    final err = _plan.validate(_durMs);
+    // keep needs a valid selection; cut-out / split also need a sensible selection
+    final err = _mode == _Mode.split ? null : _plan.validate(_durMs);
     if (err != null) {
       setState(() => _error = err);
       return;
     }
-    if (_plan.isUnchanged(_durMs) && !await _confirm('Nothing changed', 'You did not cut, fade or change the volume. Save a copy anyway?', 'Save a copy')) return;
+    final fades = _plan.fadeInMs + _plan.fadeOutMs;
+    if (_mode != _Mode.split && fades > _resultMs()) {
+      setState(() => _error = 'The fades are longer than the result.');
+      return;
+    }
+    if (_mode == _Mode.keep && _plan.isUnchanged(_durMs) && _format == ExportFormat.m4a) {
+      if (!await _confirm('Nothing changed', 'You did not cut, fade or change the volume. Save a copy anyway?', 'Save a copy')) return;
+    }
     final prefs = ref.read(sharedPrefsProvider);
     if (!(prefs.getBool('editor_low_warned') ?? false)) {
       final tier = (await NativeBridge.instance.deviceFacts()).tier;
@@ -178,56 +227,69 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
     final engine = AudioEngine.instance;
     await engine.player.pause();
     final dir = await _outDir();
-    final name = editedFileName(widget.item.name, (n) => File(p.join(dir.path, n)).existsSync());
-    final out = p.join(dir.path, name);
+    final built = _buildJobs(dir.path);
+    if (built.jobs == null) {
+      setState(() => _error = built.error);
+      return;
+    }
+    final jobs = built.jobs!;
     final plan = _plan;
     setState(() {
       _saving = true;
       _progress = 0;
       _error = null;
       _note = null;
-      _savedPath = null;
+      _saved = const [];
     });
+    var index = 0;
     _progSub?.cancel();
     _progSub = NativeBridge.instance.onEditProgress.listen((v) {
-      if (mounted) setState(() => _progress = v);
+      if (mounted) setState(() => _progress = ((index * 100 + v) / jobs.length).round());
     });
-    final r = await NativeBridge.instance.audioExport(
-      input: widget.item.path,
-      output: out,
-      startMs: plan.startMs,
-      endMs: plan.endMs,
-      fadeInMs: plan.fadeInMs,
-      fadeOutMs: plan.fadeOutMs,
-      gainDb: plan.gainDb,
-      bitrate: _bitrate,
-    );
+    final done = <({String path, int size})>[];
+    String? failure;
+    for (; index < jobs.length; index++) {
+      final job = jobs[index];
+      final out = p.join(dir.path, job.name);
+      final r = await NativeBridge.instance.audioExportSegments(
+        segments: [for (final sg in job.segments) sg.toMap()],
+        output: out,
+        format: _format.ext,
+        bitrate: _bitrate,
+        // fades and volume belong to every file that is made (a split makes two files)
+        fadeInMs: plan.fadeInMs,
+        fadeOutMs: plan.fadeOutMs,
+        gainDb: plan.gainDb,
+      );
+      if (r.ok && File(out).existsSync()) {
+        done.add((path: out, size: File(out).lengthSync()));
+        try {
+          await ref.read(musicStatsProvider.notifier).stamp(out, TimeSource.fyleonImport);
+          await NativeBridge.instance.scanFiles([out]);
+        } catch (_) {}
+      } else {
+        failure = r.error ?? 'unknown error';
+        break;
+      }
+    }
     _progSub?.cancel();
     if (!mounted) return;
-    if (r.ok && File(out).existsSync()) {
-      final size = File(out).lengthSync();
-      try {
-        await ref.read(musicStatsProvider.notifier).stamp(out, TimeSource.fyleonImport);
-        await NativeBridge.instance.scanFiles([out]);
-      } catch (_) {}
-      ref.invalidate(storageScanProvider);
-      ref.invalidate(mediaDatesProvider);
-      setState(() {
-        _saving = false;
-        _savedPath = out;
-        _savedSize = size;
+    ref.invalidate(storageScanProvider);
+    ref.invalidate(mediaDatesProvider);
+    setState(() {
+      _saving = false;
+      if (failure == null) {
+        _saved = done;
         _savedPlan = plan;
-      });
-    } else {
-      setState(() {
-        _saving = false;
-        if (r.error == 'cancelled') {
-          _note = 'Saving was cancelled. Nothing was written.';
-        } else {
-          _error = 'Saving did not work: ${r.error ?? 'unknown error'}';
-        }
-      });
-    }
+      } else if (failure == 'cancelled') {
+        _note = done.isEmpty ? 'Saving was cancelled. Nothing was written.' : 'Saving was cancelled. ${done.length} file(s) were already saved.';
+        _saved = done;
+        if (done.isEmpty) _savedPlan = null;
+      } else {
+        _error = 'Saving did not work: $failure';
+        _saved = done;
+      }
+    });
   }
 
   Future<void> _cancelSave() async {
@@ -243,12 +305,12 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
     return PopScope(
       canPop: !_saving,
       child: Scaffold(
-        appBar: AppBar(title: const Text('Audio editor')),
+        appBar: AppBar(title: Text(widget.item.kind == FileKind.video ? 'Extract / edit audio' : 'Audio editor')),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
             : Column(
                 children: [
-                  Expanded(child: _savedPath != null ? _result(scheme) : _editor(scheme)),
+                  Expanded(child: _saved.isNotEmpty && !_saving && _error == null && _note == null ? _result(scheme) : _editor(scheme)),
                   if (remote.musicBannerEnabled && !_saving) const BottomSafe(child: BannerAdWidget()) else const BottomSafe(child: SizedBox.shrink()),
                 ],
               ),
@@ -315,6 +377,28 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
         ),
         Text('The preview plays the selected part only (fades and volume are applied when you save).', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
         const Divider(height: 28),
+        Text('What to do with the selected part', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 8),
+        SegmentedButton<_Mode>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: _Mode.keep, label: Text('Keep it')),
+            ButtonSegment(value: _Mode.cutOut, label: Text('Cut it out')),
+            ButtonSegment(value: _Mode.split, label: Text('Split')),
+          ],
+          selected: {_mode},
+          onSelectionChanged: canEdit ? (v) => setState(() => _mode = v.first) : null,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          switch (_mode) {
+            _Mode.keep => 'Saves only the selected part.',
+            _Mode.cutOut => 'Removes the selected part and joins what is left (before + after).',
+            _Mode.split => 'Splits the song into two files at the Start handle.',
+          },
+          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5),
+        ),
+        const Divider(height: 28),
         _label('Fade in', plan.fadeInMs == 0 ? 'Off' : '${(plan.fadeInMs / 1000).toStringAsFixed(1)} s'),
         Slider(
           min: 0,
@@ -348,18 +432,32 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
         ),
         if (plan.gainDb > 6) Text('A big increase can make the sound crackle (loud parts are cut off). Keep it small.', style: TextStyle(color: scheme.error, fontSize: 12)),
         const Divider(height: 28),
-        Text('Quality', style: Theme.of(context).textTheme.titleSmall),
+        Text('Format', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 6),
         Wrap(
           spacing: 8,
           children: [
-            for (final b in exportBitrates)
-              ChoiceChip(label: Text(bitrateChoiceLabel(b)), selected: _bitrate == b, onSelected: canEdit ? (_) => setState(() => _bitrate = b) : null),
+            for (final f in ExportFormat.values) ChoiceChip(label: Text(f.shortLabel), selected: _format == f, onSelected: canEdit ? (_) => setState(() => _format = f) : null),
           ],
         ),
+        if (_format == ExportFormat.m4a) ...[
+          const SizedBox(height: 10),
+          Text('Quality', style: Theme.of(context).textTheme.titleSmall),
+          const SizedBox(height: 6),
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final b in exportBitrates) ChoiceChip(label: Text(bitrateChoiceLabel(b)), selected: _bitrate == b, onSelected: canEdit ? (_) => setState(() => _bitrate = b) : null),
+            ],
+          ),
+        ],
         const SizedBox(height: 4),
-        Text('New file: M4A (AAC), about ${formatSize(estimateBytes(plan.lengthMs, _bitrate))}. The original file is never changed. Saving re-encodes the audio, so a very small quality loss is normal.',
-            style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+        Text(
+          _format == ExportFormat.wav
+              ? 'New file: WAV, about ${formatSize(estimateFormatBytes(_format, _resultMs(), _bitrate))} (uncompressed, no quality loss, large). The original file is never changed.'
+              : 'New file: M4A (AAC), about ${formatSize(estimateFormatBytes(_format, _resultMs(), _bitrate))}. The original file is never changed. Saving re-encodes the audio, so a very small quality loss is normal.',
+          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+        ),
         if (_error != null) ...[
           const SizedBox(height: 12),
           Container(
@@ -406,44 +504,41 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
 
   /// Result screen: what was saved, what to do next, and (only here, never while saving) the large native ad.
   Widget _result(ColorScheme scheme) {
-    final path = _savedPath!;
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       children: [
         Icon(Icons.check_circle_rounded, color: scheme.primary, size: 56),
         const SizedBox(height: 8),
-        const Text('Saved', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
-        const SizedBox(height: 6),
-        Text(p.basename(path), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600)),
-        Text('${formatSize(_savedSize)} · ${_savedPlan?.describe() ?? ''}', textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
-        Text(p.dirname(path), textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton.icon(
-                icon: const Icon(Icons.play_arrow_rounded),
-                label: const Text('Play'),
-                onPressed: () {
-                  final it = FileItem.tryFromPath(path);
-                  if (it != null) Navigator.of(context).push(fadeSlideRoute(MusicPlayerScreen(songs: [it], index: 0)));
-                },
+        Text(_saved.length == 1 ? 'Saved' : 'Saved ${_saved.length} files', textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+        const SizedBox(height: 4),
+        Text(_savedPlan?.describe() ?? '', textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+        const SizedBox(height: 10),
+        for (final f in _saved)
+          Card(
+            margin: const EdgeInsets.only(bottom: 8),
+            child: ListTile(
+              title: Text(p.basename(f.path), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text('${formatSize(f.size)} · ${p.dirname(f.path)}', maxLines: 1, overflow: TextOverflow.ellipsis),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Play',
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    onPressed: () {
+                      final it = FileItem.tryFromPath(f.path);
+                      if (it != null) Navigator.of(context).push(fadeSlideRoute(MusicPlayerScreen(songs: [it], index: 0)));
+                    },
+                  ),
+                  IconButton(tooltip: 'Share', icon: const Icon(Icons.share_rounded), onPressed: () => NativeBridge.instance.shareFiles([f.path])),
+                ],
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.share_rounded),
-                label: const Text('Share'),
-                onPressed: () => NativeBridge.instance.shareFiles([path]),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
+          ),
+        const SizedBox(height: 4),
         Row(
           children: [
-            Expanded(child: TextButton(onPressed: () => setState(() => _savedPath = null), child: const Text('Edit again'))),
+            Expanded(child: TextButton(onPressed: () => setState(() => _saved = const []), child: const Text('Edit again'))),
             Expanded(child: TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close'))),
           ],
         ),

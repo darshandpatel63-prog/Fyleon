@@ -18,7 +18,9 @@ import '../files/domain/file_item.dart';
 import '../viewer/audio_engine.dart';
 import '../viewer/viewer_prefs.dart';
 import 'eq_sheet.dart';
+import 'lyrics_sheet.dart';
 import 'music_logic.dart';
+import 'playlist_ui.dart';
 import 'music_prefs.dart';
 
 /// Session 25: the music player (blueprint section 4).
@@ -27,13 +29,16 @@ import 'music_prefs.dart';
 /// Seek bar, buttons and banner are PINNED at the bottom; only the middle part scrolls, so no ad can ever cover a control.
 /// Music keeps playing when this screen is closed (the library shows a mini player).
 class MusicPlayerScreen extends ConsumerStatefulWidget {
-  const MusicPlayerScreen({super.key, required this.songs, required this.index, this.startAt});
+  const MusicPlayerScreen({super.key, required this.songs, required this.index, this.startAt, this.shuffle = false});
 
   final List<FileItem> songs;
   final int index;
 
   /// Where to start in the first song ("Continue" after a restart).
   final Duration? startAt;
+
+  /// Start with shuffle switched on (playlists: "Shuffle").
+  final bool shuffle;
 
   @override
   ConsumerState<MusicPlayerScreen> createState() => _MusicPlayerScreenState();
@@ -87,6 +92,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
       _current = _p.currentIndex ?? widget.index;
       _speed = _p.speed;
       unawaited(AudioEngine.instance.applyEq(ref.read(eqProvider)));
+      if (widget.shuffle) unawaited(_p.setShuffleModeEnabled(true));
       _posSub = _p.positionStream.listen((pos) {
         final to = _ab.seekTarget(pos);
         if (to != null) _p.seek(to);
@@ -281,9 +287,12 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
                 case 5:
                   _p.pause();
                   Navigator.of(context).push(fadeSlideRoute(AudioEditorScreen(item: _item)));
+                case 6:
+                  showAddToPlaylist(context, ref, [_item.path]);
               }
             },
             itemBuilder: (_) => [
+              const PopupMenuItem(value: 6, child: Text('Add to playlist')),
               const PopupMenuItem(value: 5, child: Text('Edit audio (trim, fade, volume)')),
               const PopupMenuDivider(),
               const PopupMenuItem(enabled: false, child: Text('Sleep timer')),
@@ -408,6 +417,12 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
                     avatar: const Icon(Icons.flag_outlined, size: 16),
                     label: const Text('B'),
                     onPressed: () => setState(() => _ab = _ab.setB(_p.position)),
+                  ),
+                  const SizedBox(width: 6),
+                  ActionChip(
+                    avatar: const Icon(Icons.lyrics_outlined, size: 16),
+                    label: const Text('Lyrics'),
+                    onPressed: () => showLyricsSheet(context, _item.path, _tags?.title ?? titleFromFileName(_item.name)),
                   ),
                   const SizedBox(width: 10),
                   Text(_ab.label(), style: TextStyle(fontSize: 12.5, color: _ab.active ? scheme.primary : scheme.onSurfaceVariant, fontWeight: _ab.active ? FontWeight.w700 : FontWeight.w400)),

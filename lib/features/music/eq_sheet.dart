@@ -23,6 +23,25 @@ class EqNotifier extends Notifier<EqSettings> {
 
 final eqProvider = NotifierProvider<EqNotifier, EqSettings>(EqNotifier.new);
 
+/// The owner's own presets (saved on this phone).
+class UserEqNotifier extends Notifier<UserEqStore> {
+  static const _key = 'eq_user_presets_v1';
+
+  @override
+  UserEqStore build() => UserEqStore.decode(ref.read(sharedPrefsProvider).getString(_key));
+
+  Future<void> _set(UserEqStore s) {
+    state = s;
+    return ref.read(sharedPrefsProvider).setString(_key, s.encode());
+  }
+
+  Future<void> save(String name, List<double> gains) => _set(state.save(name, gains));
+
+  Future<void> remove(String name) => _set(state.remove(name));
+}
+
+final eqUserPresetsProvider = NotifierProvider<UserEqNotifier, UserEqStore>(UserEqNotifier.new);
+
 /// Equalizer + volume boost panel (bottom sheet of the music player).
 Future<void> showEqSheet(BuildContext context) {
   return showModalBottomSheet<void>(
@@ -85,6 +104,59 @@ class _EqSheetState extends ConsumerState<_EqSheet> {
     await ref.read(eqProvider.notifier).set(ref.read(eqProvider).copyWith(enabled: on));
   }
 
+  Future<void> _savePreset(List<double> gains) async {
+    final c = TextEditingController();
+    String? error;
+    final store = ref.read(eqUserPresetsProvider);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('Save my preset'),
+          content: TextField(
+            controller: c,
+            autofocus: true,
+            maxLength: maxEqPresetNameLength,
+            decoration: InputDecoration(hintText: 'Preset name', errorText: error),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                final e = store.validateName(c.text);
+                if (e != null) {
+                  setState(() => error = e);
+                } else {
+                  Navigator.pop(ctx, c.text.trim());
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (name == null) return;
+    await ref.read(eqUserPresetsProvider.notifier).save(name, gains);
+    // the saved gains become the active settings, so the new chip shows as selected
+    await ref.read(eqProvider.notifier).set(ref.read(eqProvider).copyWith(presetId: 'custom', custom: gains, enabled: true));
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Saved "$name".')));
+  }
+
+  Future<void> _deletePreset(String name) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete "$name"?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok == true) await ref.read(eqUserPresetsProvider.notifier).remove(name);
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -130,7 +202,46 @@ class _EqSheetState extends ConsumerState<_EqSheet> {
                   if (s.presetId == 'custom') const ChoiceChip(label: Text('Custom'), selected: true),
                 ],
               ),
-              const SizedBox(height: 10),
+              Builder(builder: (context) {
+                final mine = ref.watch(eqUserPresetsProvider).presets;
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (mine.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text('My presets (long-press to delete)', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+                      const SizedBox(height: 4),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (final u in mine)
+                            GestureDetector(
+                              onLongPress: () => _deletePreset(u.name),
+                              child: ChoiceChip(
+                                label: Text(u.name),
+                                selected: s.presetId == 'custom' && sameGains(gains, u.gains),
+                                onSelected: (_) {
+                                  if (!u.fits(b.centerHz.length)) {
+                                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('"${u.name}" was made for an equalizer with ${u.gains.length} bands; this phone has ${b.centerHz.length}.')));
+                                    return;
+                                  }
+                                  _live = null;
+                                  ref.read(eqProvider.notifier).set(s.copyWith(presetId: 'custom', custom: u.gains, enabled: true));
+                                },
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(icon: const Icon(Icons.bookmark_add_outlined), label: const Text('Save these settings as my preset'), onPressed: () => _savePreset(gains)),
+                    ),
+                  ],
+                );
+              }),
+              const SizedBox(height: 4),
               for (var i = 0; i < b.centerHz.length; i++)
                 Row(
                   children: [

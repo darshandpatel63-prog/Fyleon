@@ -665,6 +665,36 @@ class NativeBridge {
     }
   }
 
+  /// Session 31: joins [segments] (a list of {path, startMs, endMs}) with optional silence between them, applies fades and gain
+  /// over the whole result and writes [format] 'm4a' or 'wav' to [output]. Progress on [onEditProgress].
+  Future<({bool ok, String? error})> audioExportSegments({
+    required List<Map<String, Object>> segments,
+    required String output,
+    String format = 'm4a',
+    int bitrate = 128000,
+    int gapMs = 0,
+    int fadeInMs = 0,
+    int fadeOutMs = 0,
+    double gainDb = 0,
+  }) async {
+    if (!isAndroid) return (ok: false, error: 'Only on Android');
+    try {
+      final r = await _channel.invokeMethod<Map<Object?, Object?>>('audioExportSegments', {
+        'segments': segments,
+        'output': output,
+        'format': format,
+        'bitrate': bitrate,
+        'gapMs': gapMs,
+        'fadeInMs': fadeInMs,
+        'fadeOutMs': fadeOutMs,
+        'gainDb': gainDb,
+      });
+      return (ok: r?['ok'] == true, error: r?['error'] as String?);
+    } catch (e) {
+      return (ok: false, error: '$e');
+    }
+  }
+
   Future<bool> cancelAudioExport() => _bool('audioExportCancel');
 
   /// Session 27: DATE_ADDED of every song in the Android media database (path -> milliseconds). Empty = not available.

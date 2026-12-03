@@ -100,3 +100,81 @@ class EqSettings {
     return gainsForBands(eqPresetById(presetId == 'custom' ? 'flat' : presetId), centerHz, minDb: minDb, maxDb: maxDb);
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Session 31: the owner's own presets
+
+const maxUserEqPresets = 20;
+const maxEqPresetNameLength = 24;
+
+/// A preset the owner saved: a name and one gain (dB) per band of THIS phone's equalizer.
+class UserEqPreset {
+  const UserEqPreset(this.name, this.gains);
+
+  final String name;
+  final List<double> gains;
+
+  /// A preset only fits a phone with the same number of bands (different phones have different band counts).
+  bool fits(int bandCount) => gains.length == bandCount;
+
+  Map<String, Object> toJson() => {'n': name, 'g': gains};
+
+  static UserEqPreset? fromJson(Object? j) {
+    if (j is! Map) return null;
+    final n = j['n'], g = j['g'];
+    if (n is! String || n.trim().isEmpty || g is! List) return null;
+    final gains = [for (final v in g) if (v is num) v.toDouble()];
+    if (gains.isEmpty) return null;
+    return UserEqPreset(n, gains);
+  }
+}
+
+class UserEqStore {
+  const UserEqStore([this.presets = const []]);
+
+  final List<UserEqPreset> presets;
+
+  /// A message for the owner when the name cannot be used, null when it is fine. Saving under an existing name replaces it.
+  String? validateName(String raw) {
+    final name = raw.trim();
+    if (name.isEmpty) return 'Write a name for the preset.';
+    if (name.length > maxEqPresetNameLength) return 'The name can have at most $maxEqPresetNameLength letters.';
+    if (eqPresets.any((b) => b.label.toLowerCase() == name.toLowerCase() || b.id == name.toLowerCase())) {
+      return 'This name is used by a built-in preset.';
+    }
+    final isNew = !presets.any((e) => e.name.toLowerCase() == name.toLowerCase());
+    if (isNew && presets.length >= maxUserEqPresets) return 'You can keep at most $maxUserEqPresets presets. Delete one first.';
+    return null;
+  }
+
+  /// Saves (or replaces) a preset. The name must be valid ([validateName]).
+  UserEqStore save(String name, List<double> gains) {
+    final n = name.trim();
+    final rest = [for (final e in presets) if (e.name.toLowerCase() != n.toLowerCase()) e];
+    return UserEqStore([...rest, UserEqPreset(n, List<double>.of(gains))]);
+  }
+
+  UserEqStore remove(String name) => UserEqStore([for (final e in presets) if (e.name != name) e]);
+
+  String encode() => jsonEncode([for (final e in presets) e.toJson()]);
+
+  static UserEqStore decode(String? raw) {
+    if (raw == null || raw.isEmpty) return const UserEqStore();
+    try {
+      final j = jsonDecode(raw);
+      if (j is! List) return const UserEqStore();
+      return UserEqStore([for (final e in j) if (UserEqPreset.fromJson(e) != null) UserEqPreset.fromJson(e)!]);
+    } catch (_) {
+      return const UserEqStore();
+    }
+  }
+}
+
+/// true when the two gain lists are the same within [eps] dB (to show which preset is selected).
+bool sameGains(List<double> a, List<double> b, {double eps = 0.05}) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if ((a[i] - b[i]).abs() > eps) return false;
+  }
+  return true;
+}
