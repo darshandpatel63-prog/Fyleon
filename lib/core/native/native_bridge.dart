@@ -608,6 +608,18 @@ class NativeBridge {
     }
   }
 
+  /// Session 33: Android system spatial audio (API 32+). Fyleon only reports it.
+  Future<SpatialInfo> spatialInfo() async {
+    if (!isAndroid) return const SpatialInfo();
+    try {
+      final r = await _channel.invokeMethod<Map<Object?, Object?>>('spatialInfo');
+      if (r == null) return const SpatialInfo();
+      return SpatialInfo(supported: r['supported'] == true, available: r['available'] == true, enabled: r['enabled'] == true, immersive: r['immersive'] == true);
+    } catch (_) {
+      return const SpatialInfo();
+    }
+  }
+
   /// Session 32: where the sound goes now: 'speaker', 'wired' or 'bluetooth'.
   Future<String> audioRoute() async {
     if (!isAndroid) return 'speaker';
@@ -686,10 +698,12 @@ class NativeBridge {
     int fadeInMs = 0,
     int fadeOutMs = 0,
     double gainDb = 0,
+    Map<String, Object>? fx,
   }) async {
     if (!isAndroid) return (ok: false, error: 'Only on Android');
     try {
       final r = await _channel.invokeMethod<Map<Object?, Object?>>('audioExportSegments', {
+        if (fx != null && fx.isNotEmpty) 'fx': fx,
         'segments': segments,
         'output': output,
         'format': format,

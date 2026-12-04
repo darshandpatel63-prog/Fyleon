@@ -474,6 +474,27 @@ class MainActivity : AudioServiceActivity() {
                         )
                     }
                 }
+                // Session 33: Android system spatial audio (API 32+). Fyleon only REPORTS it; the user switches it in Android's sound settings.
+                "spatialInfo" -> {
+                    try {
+                        if (Build.VERSION.SDK_INT >= 32) {
+                            val am = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+                            val sp = am.spatializer
+                            result.success(
+                                hashMapOf<String, Any>(
+                                    "supported" to true,
+                                    "available" to sp.isAvailable,
+                                    "enabled" to sp.isEnabled,
+                                    "immersive" to (sp.immersiveAudioLevel != android.media.Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE),
+                                ),
+                            )
+                        } else {
+                            result.success(hashMapOf<String, Any>("supported" to false))
+                        }
+                    } catch (e: Throwable) {
+                        result.success(hashMapOf<String, Any>("supported" to false))
+                    }
+                }
                 // Session 32: where the sound goes now: "bluetooth", "wired" (cable / USB headphones) or "speaker"
                 "audioRoute" -> {
                     try {
@@ -521,6 +542,7 @@ class MainActivity : AudioServiceActivity() {
                             (call.argument<Number>("fadeInMs") ?: 0).toLong(),
                             (call.argument<Number>("fadeOutMs") ?: 0).toLong(),
                             (call.argument<Number>("gainDb") ?: 0).toDouble(),
+                            call.argument<Map<String, Any?>>("fx"),
                             { pct -> runOnUiThread { channel?.invokeMethod("editProgress", pct) } },
                             { ok, err -> runOnUiThread { result.success(hashMapOf<String, Any?>("ok" to ok, "error" to err)) } },
                         )

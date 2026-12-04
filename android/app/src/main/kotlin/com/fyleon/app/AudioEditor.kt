@@ -8,8 +8,15 @@ import android.media.MediaMuxer
 import java.io.File
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.log10
+import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.tanh
 
 // Session 28 (Music phase M4): native audio editor engine. No extra library: MediaExtractor + MediaCodec (decode) ->
 // optional fade / gain -> MediaCodec AAC-LC encoder -> MediaMuxer (.m4a). Works for every format the phone can decode.
@@ -193,7 +200,7 @@ object AudioEditor {
         progress: (Int) -> Unit,
         done: (Boolean, String?) -> Unit,
     ) {
-        exportSegments(listOf(Segment(input, startMs, endMs)), output, "m4a", bitrate, 0L, fadeInMs, fadeOutMs, gainDb, progress, done)
+        exportSegments(listOf(Segment(input, startMs, endMs)), output, "m4a", bitrate, 0L, fadeInMs, fadeOutMs, gainDb, null, progress, done)
     }
 
     /**
@@ -210,6 +217,7 @@ object AudioEditor {
         fadeInMs: Long,
         fadeOutMs: Long,
         gainDb: Double,
+        fx: Map<String, Any?>?,
         progress: (Int) -> Unit,
         done: (Boolean, String?) -> Unit,
     ) {
@@ -217,6 +225,7 @@ object AudioEditor {
             cancelled = false
             val part = File("$output.part")
             var writer: PcmSink? = null
+            var voiceFx: VoiceFx? = null
             try {
                 if (segments.isEmpty()) throw IllegalStateException("Nothing to save")
                 val gain = 10.0.pow(gainDb / 20.0).toFloat()
@@ -233,8 +242,12 @@ object AudioEditor {
                 }
                 totalMs += gapMs * (segments.size - 1)
 
-                fun emit(pcm: ShortArray, off: Int, frames: Int) {
+                fun emit(pcmIn: ShortArray, offIn: Int, frames: Int) {
                     val ch = dstCh
+                    // voice clean-up first (filters, gate, speech EQ, compressor, limiter), then fades and volume
+                    val processed = voiceFx?.process(pcmIn, offIn, frames)
+                    val pcm = processed ?: pcmIn
+                    val off = if (processed != null) 0 else offIn
                     val out = ShortArray(frames * ch)
                     for (f in 0 until frames) {
                         val idx = written + f
@@ -264,6 +277,7 @@ object AudioEditor {
                             fadeIn = fadeInMs * dstRate / 1000L
                             fadeOut = fadeOutMs * dstRate / 1000L
                             writer = if (format == "wav") WavWriter(part.path, dstRate, dstCh) else AacWriter(part.path, dstRate, dstCh, bitrate)
+                            if (fx != null && fx.isNotEmpty()) voiceFx = VoiceFx(dstRate, dstCh, fx)
                         }
                         if (conv == null) conv = Converter(sr, ch, dstRate, dstCh)
                         val c = conv!!.convert(pcm, off, frames)
@@ -322,6 +336,131 @@ object AudioEditor {
             }
         }
         return 0L
+    }
+}
+
+/** Second-order filter section (RBJ cookbook, transposed direct form II). */
+private class Biquad(private val b0: Double, private val b1: Double, private val b2: Double, private val a1: Double, private val a2: Double) {
+    private var z1 = 0.0
+    private var z2 = 0.0
+
+    fun process(x: Double): Double {
+        val y = b0 * x + z1
+        z1 = b1 * x - a1 * y + z2
+        z2 = b2 * x - a2 * y
+        return y
+    }
+
+    companion object {
+        fun highPass(fs: Int, f: Double, q: Double = 0.7071): Biquad {
+            val w0 = 2 * PI * f / fs
+            val c = cos(w0)
+            val alpha = sin(w0) / (2 * q)
+            val a0 = 1 + alpha
+            return Biquad((1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, -2 * c / a0, (1 - alpha) / a0)
+        }
+
+        fun notch(fs: Int, f: Double, q: Double = 30.0): Biquad {
+            val w0 = 2 * PI * f / fs
+            val c = cos(w0)
+            val alpha = sin(w0) / (2 * q)
+            val a0 = 1 + alpha
+            return Biquad(1 / a0, -2 * c / a0, 1 / a0, -2 * c / a0, (1 - alpha) / a0)
+        }
+
+        fun peaking(fs: Int, f: Double, q: Double, gainDb: Double): Biquad {
+            val a = 10.0.pow(gainDb / 40.0)
+            val w0 = 2 * PI * f / fs
+            val c = cos(w0)
+            val alpha = sin(w0) / (2 * q)
+            val a0 = 1 + alpha / a
+            return Biquad((1 + alpha * a) / a0, -2 * c / a0, (1 - alpha * a) / a0, -2 * c / a0, (1 - alpha / a) / a0)
+        }
+    }
+}
+
+/**
+ * Session 33 (Music phase M6): offline voice clean-up with classic DSP (no AI, no network):
+ * high-pass (rumble), mains-hum notch (50 / 60 Hz + 2nd harmonic), noise gate (quiet hiss between words), speech presence boost,
+ * compressor (even loudness) and a soft limiter (no clipping). Parameters come from Dart (see VoiceFxPreset).
+ */
+private class VoiceFx(private val sr: Int, private val ch: Int, private val p: Map<String, Any?>) {
+    private fun d(key: String, def: Double): Double = (p[key] as? Number)?.toDouble() ?: def
+
+    private val hp: Array<Biquad>? = d("hpHz", 0.0).let { hz -> if (hz > 0) Array(ch) { Biquad.highPass(sr, hz) } else null }
+    private val notch: Array<Array<Biquad>>? = d("humHz", 0.0).let { hz ->
+        if (hz > 0 && hz * 2 < sr / 2.0) Array(ch) { arrayOf(Biquad.notch(sr, hz), Biquad.notch(sr, hz * 2)) } else null
+    }
+    private val eq: Array<Biquad>? = if (p["speechEq"] == true) Array(ch) { Biquad.peaking(sr, 3000.0, 0.9, 3.0) } else null
+
+    private val gateOn = p.containsKey("gateDb")
+    private val gateThresh = 10.0.pow(d("gateDb", -50.0) / 20.0)
+    private val gateFloor = 10.0.pow(d("gateRangeDb", -18.0) / 20.0)
+    private val holdSamples = (0.10 * sr).toInt()
+    private val gateOpenCoef = 1 - exp(-1.0 / (0.005 * sr))
+    private val gateCloseCoef = 1 - exp(-1.0 / (0.15 * sr))
+    private val envAttack = exp(-1.0 / (0.001 * sr))
+    private val envRelease = exp(-1.0 / (0.08 * sr))
+    private var gateEnv = 0.0
+    private var gateGain = 1.0
+    private var hold = 0
+
+    private val compOn = p.containsKey("compThreshDb")
+    private val compThresh = d("compThreshDb", -20.0)
+    private val compRatio = d("compRatio", 3.0).coerceAtLeast(1.0)
+    private val makeup = d("makeupDb", 0.0)
+    private val compAttack = exp(-1.0 / (0.010 * sr))
+    private val compRelease = exp(-1.0 / (0.150 * sr))
+    private var compEnv = 0.0
+
+    private val buf = DoubleArray(ch)
+
+    fun process(pcm: ShortArray, off: Int, frames: Int): ShortArray {
+        val out = ShortArray(frames * ch)
+        for (f in 0 until frames) {
+            var level = 0.0
+            for (c in 0 until ch) {
+                var v = pcm[off + f * ch + c] / 32768.0
+                if (hp != null) v = hp[c].process(v)
+                if (notch != null) {
+                    v = notch[c][0].process(v)
+                    v = notch[c][1].process(v)
+                }
+                buf[c] = v
+                val a = abs(v)
+                if (a > level) level = a
+            }
+            if (gateOn) {
+                gateEnv = if (level > gateEnv) envAttack * gateEnv + (1 - envAttack) * level else envRelease * gateEnv + (1 - envRelease) * level
+                if (gateEnv >= gateThresh) hold = holdSamples else if (hold > 0) hold--
+                val target = if (hold > 0) 1.0 else gateFloor
+                gateGain += (target - gateGain) * (if (target > gateGain) gateOpenCoef else gateCloseCoef)
+            }
+            var postLevel = 0.0
+            for (c in 0 until ch) {
+                var v = buf[c] * gateGain
+                if (eq != null) v = eq[c].process(v)
+                buf[c] = v
+                val a = abs(v)
+                if (a > postLevel) postLevel = a
+            }
+            var gain = 1.0
+            if (compOn) {
+                compEnv = if (postLevel > compEnv) compAttack * compEnv + (1 - compAttack) * postLevel else compRelease * compEnv + (1 - compRelease) * postLevel
+                val db = 20 * log10(max(compEnv, 1e-6))
+                val over = db - compThresh
+                val reduction = if (over > 0) over * (1 - 1 / compRatio) else 0.0
+                gain = 10.0.pow((makeup - reduction) / 20.0)
+            }
+            for (c in 0 until ch) {
+                var v = buf[c] * gain
+                // soft limiter: smooth above 0.9, never over 1.0
+                val a = abs(v)
+                if (a > 0.9) v = (if (v < 0) -1.0 else 1.0) * (0.9 + 0.1 * tanh((a - 0.9) / 0.1))
+                out[f * ch + c] = (v * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
+            }
+        }
+        return out
     }
 }
 

@@ -177,3 +177,4 @@ macOS Finder, Linux file managers. Own UI and names; nothing copied.)
 - Voice recorder (session 30): keeps recording with the screen off or the app in the background, with a notification (Pause / Resume / Stop); interrupted recordings can be recovered.
 - Session 31: Audio editor v2 (Keep / Cut it out / Split, Merge songs, extract audio from a video, M4A or WAV), Playlists, Lyrics from .lrc files, my own equalizer presets, recorder free-space guard.
 - Session 32: Albums and Artists browsing, queue sheet, speed + pitch, skip silence, sleep timer with fade (keeps running after closing the player), M3U playlist share / import, rename / edit / share recordings, separate equalizer settings for speaker / wired / Bluetooth.
+- Session 33: Voice clean-up in the audio editor (rumble, hum, hiss, speech boost, even loudness, with a 15-second listen-first button), honest spatial-sound check on the Device compatibility page, ad after saved edits (every 2nd result, cooldown).

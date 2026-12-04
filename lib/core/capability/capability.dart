@@ -34,7 +34,7 @@ enum FeatureState { full, limited, unsupported }
 /// Heavy audio features (blueprint 6.5). Light ones (equalizer, recorder) are never blocked, only warned on a low phone.
 enum AudioFeature { equalizer, volumeBoost, recorderStudio, enhancement, spatial, editor }
 
-FeatureState featureStateFor(AudioFeature f, DeviceTier tier) {
+FeatureState featureStateFor(AudioFeature f, DeviceTier tier, {bool? spatialAvailable}) {
   switch (f) {
     case AudioFeature.equalizer:
     case AudioFeature.volumeBoost:
@@ -45,7 +45,9 @@ FeatureState featureStateFor(AudioFeature f, DeviceTier tier) {
     case AudioFeature.enhancement:
       return switch (tier) { DeviceTier.low => FeatureState.limited, _ => FeatureState.full };
     case AudioFeature.spatial:
-      return FeatureState.limited; // needs a detected system path; decided by the spatial phase
+      // Fyleon has no spatial engine of its own: it only works through Android's system spatial audio, when the phone reports it
+      if (spatialAvailable == null) return FeatureState.limited;
+      return spatialAvailable ? FeatureState.full : FeatureState.unsupported;
   }
 }
 
@@ -103,4 +105,28 @@ String ramLabel(int ramMb) {
   if (ramMb <= 0) return 'Unknown';
   if (ramMb >= 1024) return '${(ramMb / 1024).toStringAsFixed(1)} GB';
   return '$ramMb MB';
+}
+
+
+/// What Android reports about system spatial audio (Session 33). [supported] = Android 12L / API 32 or newer.
+/// Fyleon has no spatial engine of its own and never claims Dolby: it only reports what the phone says.
+class SpatialInfo {
+  const SpatialInfo({this.supported = false, this.available = false, this.enabled = false, this.immersive = false});
+
+  final bool supported;
+  final bool available;
+  final bool enabled;
+  final bool immersive;
+}
+
+/// State + plain explanation for the Device compatibility page.
+({FeatureState state, String text}) spatialSummary(SpatialInfo i) {
+  if (!i.supported) return (state: FeatureState.unsupported, text: 'Needs Android 12L or newer.');
+  if (!i.available) {
+    return (state: FeatureState.unsupported, text: 'Not offered right now. It usually needs compatible headphones or speakers; connect them and look again.');
+  }
+  if (i.enabled) {
+    return (state: FeatureState.full, text: 'Android spatial audio is on${i.immersive ? ' (immersive)' : ''}. Music in Fyleon uses it when the output supports it.');
+  }
+  return (state: FeatureState.full, text: 'Available on this phone but switched off. Turn it on in Android Settings > Sound. Fyleon cannot switch Dolby or spatial sound on by itself.');
 }

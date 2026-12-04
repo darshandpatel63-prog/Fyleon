@@ -216,3 +216,66 @@ int estimateWavBytes(int lengthMs, {int sampleRate = 44100, int channels = 2}) =
 /// Size estimate for the chosen format.
 int estimateFormatBytes(ExportFormat f, int lengthMs, int bitrate, {int sampleRate = 44100, int channels = 2}) =>
     f == ExportFormat.wav ? estimateWavBytes(lengthMs, sampleRate: sampleRate, channels: channels) : estimateBytes(lengthMs, bitrate);
+
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Session 33: voice clean-up (offline DSP, no AI) and the ad after a saved export
+
+/// A ready-made voice clean-up. [params] go to the native engine (AudioEditor.kt VoiceFx): hpHz = rumble filter, gateDb /
+/// gateRangeDb = noise gate, speechEq = presence boost, compThreshDb / compRatio / makeupDb = compressor.
+class VoiceFxPreset {
+  const VoiceFxPreset(this.id, this.label, this.hint, this.params);
+
+  final String id;
+  final String label;
+  final String hint;
+  final Map<String, Object> params;
+}
+
+const voiceFxPresets = <VoiceFxPreset>[
+  VoiceFxPreset('off', 'Off', 'No clean-up', {}),
+  VoiceFxPreset('clean', 'Clean voice', 'Light: removes rumble and quiet hiss, evens out the loudness', {
+    'hpHz': 80, 'gateDb': -52, 'gateRangeDb': -16, 'speechEq': true, 'compThreshDb': -22, 'compRatio': 2.5, 'makeupDb': 3,
+  }),
+  VoiceFxPreset('lecture', 'Lecture / meeting', 'For a far-away microphone: stronger hiss reduction and more even loudness', {
+    'hpHz': 100, 'gateDb': -48, 'gateRangeDb': -20, 'speechEq': true, 'compThreshDb': -24, 'compRatio': 3.5, 'makeupDb': 5,
+  }),
+  VoiceFxPreset('strong', 'Strong clean-up', 'For noisy recordings: can sound a little "closed"; listen first', {
+    'hpHz': 120, 'gateDb': -42, 'gateRangeDb': -24, 'speechEq': true, 'compThreshDb': -26, 'compRatio': 4, 'makeupDb': 6,
+  }),
+];
+
+VoiceFxPreset voiceFxPresetById(String? id) => voiceFxPresets.firstWhere((p) => p.id == id, orElse: () => voiceFxPresets.first);
+
+/// Mains hum filter: 0 = off, 50 Hz (India, Europe ...) or 60 Hz (USA ...). The 2nd harmonic is removed too.
+const humChoices = <int>[0, 50, 60];
+
+String humLabel(int hz) => hz == 0 ? 'No hum filter' : '$hz Hz hum';
+
+class EnhanceSettings {
+  const EnhanceSettings({this.presetId = 'off', this.humHz = 0});
+
+  final String presetId;
+  final int humHz;
+
+  bool get isOff => presetId == 'off' && humHz == 0;
+
+  EnhanceSettings copyWith({String? presetId, int? humHz}) => EnhanceSettings(presetId: presetId ?? this.presetId, humHz: humHz ?? this.humHz);
+
+  /// What the native engine gets; null = nothing to do.
+  Map<String, Object>? toMap() {
+    if (isOff) return null;
+    return {...voiceFxPresetById(presetId).params, if (humHz > 0) 'humHz': humHz};
+  }
+
+  String describe() {
+    final parts = <String>[
+      if (presetId != 'off') voiceFxPresetById(presetId).label,
+      if (humHz > 0) '$humHz Hz hum removed',
+    ];
+    return parts.join(' + ');
+  }
+}
+
+/// Post-export full-screen ad: shown when the owner leaves a result screen, on every [every]-th saved result. Never while saving.
+bool exportInterstitialDue({required bool enabled, required int saved, required int every}) => enabled && every > 0 && saved > 0 && saved % every == 0;

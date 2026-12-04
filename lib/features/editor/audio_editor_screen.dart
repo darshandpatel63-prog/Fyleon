@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +25,7 @@ import '../music/music_player_screen.dart';
 import '../music/music_prefs.dart';
 import '../viewer/audio_engine.dart';
 import 'edit_logic.dart';
+import 'export_ads.dart';
 
 /// Session 28 (Music phase M4): audio editor. Trim (start / end on a waveform), fade in / out, volume change or normalise,
 /// preview of the selected part, save as a NEW .m4a (AAC) file next to the original. The original is never changed.
@@ -61,6 +63,8 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
   String? _note;
   _Mode _mode = _Mode.keep;
   ExportFormat _format = ExportFormat.m4a;
+  EnhanceSettings _fx = const EnhanceSettings();
+  bool _previewingFx = false;
   List<({String path, int size})> _saved = const [];
   EditPlan? _savedPlan;
 
@@ -124,6 +128,48 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
       unawaited(engine.player.play());
     } catch (e) {
       if (mounted) setState(() => _error = 'The preview could not be played.\n$e');
+    }
+  }
+
+  /// Makes a 15 second sample WITH the clean-up and plays it, so the owner can listen before saving.
+  Future<void> _hearCleanUp() async {
+    if (_fx.isOff || _previewingFx) return;
+    setState(() {
+      _previewingFx = true;
+      _error = null;
+    });
+    try {
+      final dir = await getTemporaryDirectory();
+      final folder = Directory(p.join(dir.path, 'fyleon_preview'));
+      await folder.create(recursive: true);
+      for (final f in folder.listSync()) {
+        if (f is File) {
+          try {
+            f.deleteSync();
+          } catch (_) {}
+        }
+      }
+      final out = p.join(folder.path, 'cleanup_${DateTime.now().millisecondsSinceEpoch}.m4a');
+      final start = _plan.startMs;
+      final end = math.min(_plan.endMs, start + 15000);
+      final r = await NativeBridge.instance.audioExportSegments(
+        segments: [AudioSegment(widget.item.path, start, end).toMap()],
+        output: out,
+        format: 'm4a',
+        bitrate: 128000,
+        fx: _fx.toMap(),
+      );
+      if (!r.ok || !File(out).existsSync()) {
+        if (mounted) setState(() => _error = 'The sample could not be made: ${r.error ?? 'unknown error'}');
+        return;
+      }
+      await AudioEngine.instance.previewClip(out, Duration.zero, Duration(milliseconds: end - start));
+      _previewLoaded = true;
+      unawaited(AudioEngine.instance.player.play());
+    } catch (e) {
+      if (mounted) setState(() => _error = 'The sample could not be played.\n$e');
+    } finally {
+      if (mounted) setState(() => _previewingFx = false);
     }
   }
 
@@ -260,6 +306,7 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
         fadeInMs: plan.fadeInMs,
         fadeOutMs: plan.fadeOutMs,
         gainDb: plan.gainDb,
+        fx: _fx.toMap(),
       );
       if (r.ok && File(out).existsSync()) {
         done.add((path: out, size: File(out).lengthSync()));
@@ -281,6 +328,7 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
       if (failure == null) {
         _saved = done;
         _savedPlan = plan;
+        ref.read(exportAdsProvider).onSaved();
       } else if (failure == 'cancelled') {
         _note = done.isEmpty ? 'Saving was cancelled. Nothing was written.' : 'Saving was cancelled. ${done.length} file(s) were already saved.';
         _saved = done;
@@ -432,6 +480,39 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
         ),
         if (plan.gainDb > 6) Text('A big increase can make the sound crackle (loud parts are cut off). Keep it small.', style: TextStyle(color: scheme.error, fontSize: 12)),
         const Divider(height: 28),
+        Text('Voice clean-up', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final pr in voiceFxPresets)
+              ChoiceChip(label: Text(pr.label), selected: _fx.presetId == pr.id, onSelected: canEdit ? (_) => setState(() => _fx = _fx.copyWith(presetId: pr.id)) : null),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(voiceFxPresetById(_fx.presetId).hint, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final hz in humChoices) ChoiceChip(label: Text(humLabel(hz)), selected: _fx.humHz == hz, onSelected: canEdit ? (_) => setState(() => _fx = _fx.copyWith(humHz: hz)) : null),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: OutlinedButton.icon(
+            icon: const Icon(Icons.hearing_rounded),
+            label: Text(_previewingFx ? 'Preparing...' : 'Hear 15 seconds with clean-up'),
+            onPressed: canEdit && !_fx.isOff && !_previewingFx ? _hearCleanUp : null,
+          ),
+        ),
+        Text(
+          'Classic filters, not AI: they reduce rumble, mains hum and quiet hiss between words and even out the loudness. They cannot remove loud noise or other voices, and a strong setting can make the voice sound a little closed. Listen first. The original is never changed.',
+          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+        ),
+        const Divider(height: 28),
         Text('Format', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 6),
         Wrap(
@@ -511,7 +592,7 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
         const SizedBox(height: 8),
         Text(_saved.length == 1 ? 'Saved' : 'Saved ${_saved.length} files', textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
-        Text(_savedPlan?.describe() ?? '', textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+        Text([_savedPlan?.describe() ?? '', if (!_fx.isOff) _fx.describe()].where((e) => e.isNotEmpty).join(' · '), textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
         const SizedBox(height: 10),
         for (final f in _saved)
           Card(
@@ -539,7 +620,15 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
         Row(
           children: [
             Expanded(child: TextButton(onPressed: () => setState(() => _saved = const []), child: const Text('Edit again'))),
-            Expanded(child: TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close'))),
+            Expanded(
+              child: TextButton(
+                onPressed: () {
+                  ref.read(exportAdsProvider).onResultClosed();
+                  Navigator.of(context).pop();
+                },
+                child: const Text('Close'),
+              ),
+            ),
           ],
         ),
         const NativeMediaAd(key: ValueKey('editor-result-native')),

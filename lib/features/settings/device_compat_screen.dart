@@ -53,7 +53,18 @@ class DeviceCompatScreen extends StatelessWidget {
               const SizedBox(height: 8),
               Padding(padding: const EdgeInsets.fromLTRB(4, 8, 4, 6), child: Text('Audio features', style: Theme.of(context).textTheme.titleSmall)),
               for (final feature in AudioFeature.values)
-                _featureTile(context, feature, featureStateFor(feature, tier)),
+                if (feature == AudioFeature.spatial)
+                  FutureBuilder<SpatialInfo>(
+                    future: NativeBridge.instance.spatialInfo(),
+                    builder: (context, sp) {
+                      final info = sp.data;
+                      if (info == null) return _featureTile(context, feature, FeatureState.limited, detail: 'Checking...');
+                      final r = spatialSummary(info);
+                      return _featureTile(context, feature, r.state, detail: r.text);
+                    },
+                  )
+                else
+                  _featureTile(context, feature, featureStateFor(feature, tier)),
               const SizedBox(height: 10),
               Text(
                 'Memory, cores and the Android version are read from the phone itself. If a value is unknown, Fyleon treats the phone as Standard and does not guess.',
@@ -71,7 +82,7 @@ class DeviceCompatScreen extends StatelessWidget {
         child: Row(children: [Expanded(child: Text(a)), Text(b, style: const TextStyle(fontWeight: FontWeight.w600))]),
       );
 
-  Widget _featureTile(BuildContext context, AudioFeature feature, FeatureState state) {
+  Widget _featureTile(BuildContext context, AudioFeature feature, FeatureState state, {String? detail}) {
     final scheme = Theme.of(context).colorScheme;
     final (icon, color) = switch (state) {
       FeatureState.full => (Icons.check_circle_rounded, Colors.green),
@@ -82,7 +93,8 @@ class DeviceCompatScreen extends StatelessWidget {
       contentPadding: const EdgeInsets.symmetric(horizontal: 4),
       leading: Icon(icon, color: color),
       title: Text(featureLabel(feature)),
-      subtitle: Text(stateLabel(state)),
+      subtitle: Text(detail == null ? stateLabel(state) : '${stateLabel(state)}\n$detail'),
+      isThreeLine: detail != null,
     );
   }
 }

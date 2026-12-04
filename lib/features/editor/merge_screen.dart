@@ -23,6 +23,7 @@ import '../music/music_player_screen.dart';
 import '../music/music_prefs.dart';
 import '../viewer/audio_engine.dart';
 import 'edit_logic.dart';
+import 'export_ads.dart';
 
 /// Session 31: merge songs into ONE file. Order by drag, optional silence between songs, fade in / out and volume over the whole
 /// result, M4A or WAV. Songs with different sample rates or channel counts are converted to the first song's format automatically.
@@ -162,6 +163,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
       } catch (_) {}
       ref.invalidate(storageScanProvider);
       ref.invalidate(mediaDatesProvider);
+      ref.read(exportAdsProvider).onSaved();
       setState(() {
         _saving = false;
         _saved = (path: out, size: size);
@@ -362,7 +364,16 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
           ],
         ),
         const SizedBox(height: 8),
-        Align(alignment: Alignment.center, child: TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close'))),
+        Align(
+          alignment: Alignment.center,
+          child: TextButton(
+            onPressed: () {
+              ref.read(exportAdsProvider).onResultClosed();
+              Navigator.of(context).pop();
+            },
+            child: const Text('Close'),
+          ),
+        ),
         const NativeMediaAd(key: ValueKey('merge-result-native')),
       ],
     );

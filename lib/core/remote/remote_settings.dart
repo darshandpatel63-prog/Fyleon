@@ -35,6 +35,9 @@ class RemoteSettings {
     this.musicBannerEnabled = true,
     this.musicNativeSlots = 1,
     this.musicListNativeEnabled = true,
+    this.editorInterstitialEnabled = true,
+    this.editorInterstitialEvery = 2,
+    this.editorInterstitialCooldownSeconds = 600,
   });
 
   final bool bannerEnabled;
@@ -94,6 +97,12 @@ class RemoteSettings {
   /// Small native ads between songs in the music library list.
   final bool musicListNativeEnabled;
 
+  /// Session 33: full-screen ad after a SAVED audio edit / merge, only when the owner leaves the result screen
+  /// (never while saving, never before the file exists). Every Nth saved result, with a cooldown.
+  final bool editorInterstitialEnabled;
+  final int editorInterstitialEvery;
+  final int editorInterstitialCooldownSeconds;
+
   factory RemoteSettings.fromJson(Map<String, dynamic> j) {
     final ads = (j['ads'] as Map?)?.cast<String, dynamic>() ?? {};
     final themes = (j['themes'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -127,6 +136,9 @@ class RemoteSettings {
       musicBannerEnabled: b(ads['musicBanner'], true),
       musicNativeSlots: (ads['musicNativeSlots'] is num ? (ads['musicNativeSlots'] as num).toInt() : 1).clamp(0, 2),
       musicListNativeEnabled: b(ads['musicListNative'], true),
+      editorInterstitialEnabled: b(ads['editorInterstitial'], true),
+      editorInterstitialEvery: i(ads['editorInterstitialEvery'], 2, 1),
+      editorInterstitialCooldownSeconds: i(ads['editorInterstitialCooldown'], 600, 120),
       gpsTileUrl: gps['tileUrl'] is String && (gps['tileUrl'] as String).startsWith('https://') ? gps['tileUrl'] as String : '',
     );
   }
@@ -154,6 +166,9 @@ class RemoteSettings {
           'musicBanner': musicBannerEnabled,
           'musicNativeSlots': musicNativeSlots,
           'musicListNative': musicListNativeEnabled,
+          'editorInterstitial': editorInterstitialEnabled,
+          'editorInterstitialEvery': editorInterstitialEvery,
+          'editorInterstitialCooldown': editorInterstitialCooldownSeconds,
         },
         'gps': {'map': gpsMapEnabled, 'weather': gpsWeatherEnabled, 'tileUrl': gpsTileUrl},
         'themes': {'premiumUnlockHours': premiumThemeUnlockHours},

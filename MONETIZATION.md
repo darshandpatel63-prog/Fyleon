@@ -74,3 +74,5 @@ The workflow refuses to build a release when a real id is missing in the config 
 - Audio editor (session 28): no ad while saving; the result screen shows one large native ad + the banner; no interstitial yet (planned with M8, after the file is saved, with cooldown).
 
 - Session 31: Merge result screen = one large native ad + banner (same rule as the editor); no ad while saving; Playlists, Lyrics and the Tools menu have no extra ad slots.
+
+- Session 33: post-export interstitial: editor + merge result screens, only when the owner leaves a result screen (Close), every 2nd saved result, 10 minute cooldown (`ads.editorInterstitial`, `ads.editorInterstitialEvery`, `ads.editorInterstitialCooldown`); never while saving or before the file exists.

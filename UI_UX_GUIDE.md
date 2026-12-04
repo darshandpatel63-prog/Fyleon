@@ -51,3 +51,5 @@ Tooltips on icon buttons, text scaling respected, contrast from Material color s
 - Session 31: library tabs All / Folders / Recent / Favorites / Playlists; selection bar: favorite, add to playlist, merge (2+), share, trash; AppBar Tools menu; player chips row: A, B, Lyrics, A-B label; editor: mode selector (Keep it / Cut it out / Split) under the preview, Format chips (M4A / WAV); merge screen: draggable song list with numbers, gap chips, fades, volume, format.
 
 - Session 32: library tab 'Browse' = segmented Folders / Albums / Artists with a small progress line while tags are read; player chips row wraps (A, B, Lyrics, Queue + A-B label); More menu: sleep timer, Edit audio, Add to playlist, Speed and pitch, Skip silence; recordings have a three-dots menu.
+
+- Session 33: editor card 'Voice clean-up' (preset chips, hum chips, 'Hear 15 seconds with clean-up', plain honest note); Device compatibility shows a detail line under 'Spatial sound'.
