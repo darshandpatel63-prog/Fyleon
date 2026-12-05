@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart' hide clock;
 import 'package:fyleon/core/native/native_bridge.dart';
 import 'package:fyleon/core/remote/remote_settings.dart';
 import 'package:fyleon/features/files/domain/file_item.dart';
