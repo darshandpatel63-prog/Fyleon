@@ -53,6 +53,9 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
   int _durMs = 0;
   AudioPeaks? _peaks;
   bool _loading = true;
+  bool _peaksLoading = false;
+  int _peaksProgress = 0;
+  StreamSubscription<int>? _peaksSub;
   EditPlan _plan = const EditPlan(startMs: 0, endMs: 0);
   int _bitrate = 128000;
   bool _previewLoaded = false;
@@ -75,23 +78,46 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
   }
 
   Future<void> _load() async {
-    await AudioEngine.instance.player.pause();
-    final tags = await MusicMetaCache.instance.tags(widget.item.path);
+    // Nothing here may hang the screen: the editor opens as soon as the length is known; the waveform is read afterwards
+    // in the background (a 30 minute song needs a while) and appears when it is ready.
+    try {
+      await AudioEngine.instance.player.pause().timeout(const Duration(seconds: 3), onTimeout: () {});
+    } catch (_) {}
+    AudioTags? tags;
+    try {
+      tags = await MusicMetaCache.instance.tags(widget.item.path).timeout(const Duration(seconds: 10), onTimeout: () => null);
+    } catch (_) {}
     final dur = tags?.durationMs ?? 0;
-    final peaks = dur > 0 ? await NativeBridge.instance.audioPeaks(widget.item.path) : null;
     if (!mounted) return;
     setState(() {
       _durMs = dur;
-      _peaks = peaks;
       _plan = EditPlan.whole(dur);
       _loading = false;
+      _peaksLoading = dur > 0;
       if (dur <= 0) _error = 'This file does not tell its length, so it cannot be edited here.';
+    });
+    if (dur > 0) _loadPeaks();
+  }
+
+  Future<void> _loadPeaks() async {
+    _peaksSub?.cancel();
+    _peaksSub = NativeBridge.instance.onPeaksProgress.listen((v) {
+      if (mounted) setState(() => _peaksProgress = v);
+    });
+    final peaks = await NativeBridge.instance.audioPeaks(widget.item.path);
+    _peaksSub?.cancel();
+    if (!mounted) return;
+    setState(() {
+      _peaks = peaks;
+      _peaksLoading = false;
     });
   }
 
   @override
   void dispose() {
     _progSub?.cancel();
+    _peaksSub?.cancel();
+    NativeBridge.instance.cancelAudioPeaks(); // a long waveform must not keep the phone busy after leaving
     if (_previewLoaded) AudioEngine.instance.player.stop();
     super.dispose();
   }
@@ -383,7 +409,19 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
             borderRadius: BorderRadius.circular(14),
             child: DecoratedBox(
               decoration: BoxDecoration(color: scheme.surfaceContainerHighest),
-              child: _peaks == null
+              child: _peaksLoading
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(width: 180, child: LinearProgressIndicator(value: _peaksProgress <= 0 ? null : _peaksProgress / 100)),
+                          const SizedBox(height: 8),
+                          Text('Reading the waveform... ${_peaksProgress <= 0 ? '' : '$_peaksProgress %'}', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+                          Text('You can already set start and end below.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 11.5)),
+                        ],
+                      ),
+                    )
+                  : _peaks == null
                   ? Center(child: Text('Waveform not available for this file', style: TextStyle(color: scheme.onSurfaceVariant)))
                   : CustomPaint(
                       painter: _WavePainter(_peaks!.peaks, _durMs == 0 ? 0 : plan.startMs / _durMs, _durMs == 0 ? 1 : plan.endMs / _durMs, scheme.primary, scheme.outlineVariant),
@@ -475,7 +513,7 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
                 onChanged: canEdit ? (v) => setState(() => _plan = _plan.copyWith(gainDb: v)) : null,
               ),
             ),
-            TextButton(onPressed: canEdit && _peaks != null ? _normalise : null, child: const Text('Normalise')),
+            TextButton(onPressed: canEdit && _peaks != null ? _normalise : null, child: Text(_peaksLoading ? 'Normalise (waiting)' : 'Normalise')),
           ],
         ),
         if (plan.gainDb > 6) Text('A big increase can make the sound crackle (loud parts are cut off). Keep it small.', style: TextStyle(color: scheme.error, fontSize: 12)),

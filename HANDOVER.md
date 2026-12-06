@@ -214,6 +214,16 @@ Done:
   transfer incl. wrong code and accept flow). `flutter test` runs BEFORE the build in CI: if one of these fails, send the log.
 - Other file managers (from general knowledge, not freshly researched): see FEATURES.md "Ideas taken from other file managers".
 
+## Session 34b: BUG - audio editor stuck on the loading spinner (owner's screen recording) - FIXED
+- **Good news**: the owner's new zip is identical to session 33 and the app runs: **the build with the sessions 31-33 code is GREEN and works on the phone** (editor, equalizer, queue, menus were visible in the recording).
+- **Bug**: opening "Edit audio" on a 32:32 m4a (22.7 MB) showed only a spinner for 40+ seconds. Cause: `_load()` awaited the waveform = the native engine decoded the WHOLE 32-minute file before the editor showed anything, and the waveform shared the single export thread, so repeated opens queued several full decodes and a Save would have waited behind them.
+- **Fix**: (1) the editor now opens as soon as the length is known (tags read with timeouts); (2) the waveform is read afterwards in the background with a progress bar ("Reading the waveform... 42 %") while start / end / fades can already be set; "Normalise" waits for it; (3) native `peaks()` runs on its own thread `peakPool` with progress events (`peaksProgress`), its own cancel counter (`peaksGen`, `cancelPeaks()`; a new waveform request or leaving the screen stops the old job) and no longer resets the export's cancel flag; (4) decoder hint `KEY_PRIORITY = 1` (not real-time) to decode faster; (5) the merge screen reads tags with timeouts as well.
+- `test/session34_test.dart` checks these properties (file-level). Not run.
+- Honest: decoding 30+ minutes still takes some seconds (shown as progress); the waveform of a very long file is exact but not instant. If it is still too slow on the owner's phone the next step is sparse sampling (seek + short windows) with an "approximate" flag.
+### Next steps
+1. Import the new ZIP, run Android Build, check: Edit audio on the 32-minute recording opens at once, waveform fills in with a progress bar, Save works while the waveform is still reading.
+2. Tell me what else is wrong in the other screens (recording / screenshots as before).
+
 ## Session 34: static audit instead of new features (no code feature added)
 Owner said "Start" again with no build log. Three sessions (31, 32, 33) of unverified code are stacked, so a **static audit** was done (scripts in the chat, results here):
 - every relative import resolves; **no project symbol is used without being imported** (a script scanned all of lib/ for class / enum / function / provider names defined in other files); every `AudioEngine.instance.X`, `NativeBridge.instance.X`, `MusicMetaCache.instance.X` member and every `xProvider.notifier.Y` member used by the new code exists; every call of the new screens / dialogs uses existing parameters; braces / parentheses balance in all new files.

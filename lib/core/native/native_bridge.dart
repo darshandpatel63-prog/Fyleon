@@ -283,6 +283,10 @@ class NativeBridge {
   final _filesReady = StreamController<void>.broadcast();
   final _editProgress = StreamController<int>.broadcast();
   final _recControl = StreamController<String>.broadcast();
+  final _peaksProgress = StreamController<int>.broadcast();
+
+  /// Session 34: progress (0-99) of the waveform that is being read.
+  Stream<int> get onPeaksProgress => _peaksProgress.stream;
 
   /// Session 30: buttons of the recording notification: 'pause', 'resume' or 'stop'.
   Stream<String> get onRecControl => _recControl.stream;
@@ -301,6 +305,7 @@ class NativeBridge {
     if (call.method == 'routeReady') _routeReady.add(null);
     if (call.method == 'recControl' && call.arguments is String) _recControl.add(call.arguments as String);
     if (call.method == 'editProgress' && call.arguments is num) _editProgress.add((call.arguments as num).toInt());
+    if (call.method == 'peaksProgress' && call.arguments is num) _peaksProgress.add((call.arguments as num).toInt());
     if (call.method == 'pipChanged') {
       final a = call.arguments;
       pipActive.value = a is Map && a['on'] == true;
@@ -720,6 +725,9 @@ class NativeBridge {
   }
 
   Future<bool> cancelAudioExport() => _bool('audioExportCancel');
+
+  /// Session 34: stops the waveform job (leaving the editor).
+  Future<bool> cancelAudioPeaks() => _bool('audioPeaksCancel');
 
   /// Session 27: DATE_ADDED of every song in the Android media database (path -> milliseconds). Empty = not available.
   Future<Map<String, int>> audioDates() async {

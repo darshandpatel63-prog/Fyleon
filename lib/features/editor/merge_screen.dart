@@ -61,10 +61,16 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
   }
 
   Future<void> _load() async {
-    await AudioEngine.instance.player.pause();
+    try {
+      await AudioEngine.instance.player.pause().timeout(const Duration(seconds: 3), onTimeout: () {});
+    } catch (_) {}
     for (final it in _order) {
-      final t = await MusicMetaCache.instance.tags(it.path);
-      _durations[it.path] = t?.durationMs ?? 0;
+      try {
+        final t = await MusicMetaCache.instance.tags(it.path).timeout(const Duration(seconds: 10), onTimeout: () => null);
+        _durations[it.path] = t?.durationMs ?? 0;
+      } catch (_) {
+        _durations[it.path] = 0;
+      }
     }
     if (mounted) setState(() => _loading = false);
   }

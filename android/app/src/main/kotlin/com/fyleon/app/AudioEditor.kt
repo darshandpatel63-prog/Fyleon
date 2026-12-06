@@ -24,13 +24,24 @@ import kotlin.math.tanh
 object AudioEditor {
     private val pool = Executors.newSingleThreadExecutor()
 
+    // Session 34: the waveform has its OWN thread and its own cancel counter, so a long waveform can never block a save,
+    // and leaving the editor (or opening another file) stops the old waveform job within milliseconds.
+    private val peakPool = Executors.newSingleThreadExecutor()
+
+    @Volatile
+    private var peaksGen = 0
+
+    fun cancelPeaks() {
+        peaksGen++
+    }
+
     @Volatile
     var cancelled = false
 
     class Cancelled : RuntimeException()
 
     /** Decodes [path] to 16-bit PCM between [startUs] and [endUs] (endUs <= 0 = to the end). sink(pcm, offsetInShorts, frames, sampleRate, channels). */
-    private fun decode(path: String, startUs: Long, endUs: Long, sink: (ShortArray, Int, Int, Int, Int) -> Unit) {
+    private fun decode(path: String, startUs: Long, endUs: Long, cancelCheck: () -> Boolean = { cancelled }, sink: (ShortArray, Int, Int, Int, Int) -> Unit) {
         val ex = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -52,13 +63,18 @@ object AudioEditor {
             var ch = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             val c = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
             codec = c
+            // not real-time playback: tell the codec it may run as fast as it can (API 23+, ignored when unsupported)
+            try {
+                fmt.setInteger(MediaFormat.KEY_PRIORITY, 1)
+            } catch (e: Exception) {
+            }
             c.configure(fmt, null, null, 0)
             c.start()
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
             while (!outputDone) {
-                if (cancelled) throw Cancelled()
+                if (cancelCheck()) throw Cancelled()
                 if (!inputDone) {
                     val ii = c.dequeueInputBuffer(10000)
                     if (ii >= 0) {
@@ -125,10 +141,13 @@ object AudioEditor {
         }
     }
 
-    /** Waveform: [buckets] loudest values (0..1) over the whole file plus the overall peak (0..1). */
-    fun peaks(path: String, buckets: Int, done: (Map<String, Any>?) -> Unit) {
-        pool.execute {
-            cancelled = false
+    /**
+     * Waveform: [buckets] loudest values (0..1) over the whole file plus the overall peak (0..1).
+     * Runs on its own thread; progress(0..99) while decoding; a newer call or cancelPeaks() stops the old job (done(null)).
+     */
+    fun peaks(path: String, buckets: Int, progress: (Int) -> Unit, done: (Map<String, Any>?) -> Unit) {
+        val myGen = ++peaksGen
+        peakPool.execute {
             try {
                 val probe = MediaExtractor()
                 var durationUs = 0L
@@ -151,8 +170,8 @@ object AudioEditor {
                 var rate = 44100
                 var chans = 2
                 var counted = 0L
-                // the real length is only known while decoding; a generous guess spreads the buckets, the last ones are filled by clamping
-                decode(path, 0, 0) { pcm, off, frames, sr, ch ->
+                var lastPct = -10
+                decode(path, 0, 0, { peaksGen != myGen }) { pcm, off, frames, sr, ch ->
                     rate = sr
                     chans = ch
                     val total = if (durationUs > 0) durationUs * sr / 1_000_000L else 0L
@@ -169,9 +188,18 @@ object AudioEditor {
                         index++
                     }
                     counted += frames
+                    if (total > 0) {
+                        val pct = ((index * 100) / total).toInt().coerceIn(0, 99)
+                        if (pct >= lastPct + 2) {
+                            lastPct = pct
+                            progress(pct)
+                        }
+                    }
                 }
-                if (durationUs <= 0 && counted > 0) {
-                    // no duration in the file: second pass is not worth it, spread what we have evenly
+                if (peaksGen != myGen) {
+                    done(null)
+                } else if (durationUs <= 0 && counted > 0) {
+                    // no length in the file: only the overall peak is reliable
                     val out = FloatArray(n)
                     out[0] = peak
                     done(mapOf("peaks" to out.map { it.toDouble() }, "peak" to peak.toDouble(), "sampleRate" to rate, "channels" to chans))

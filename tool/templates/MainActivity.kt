@@ -451,7 +451,12 @@ class MainActivity : AudioServiceActivity() {
                     if (path == null) {
                         result.success(null)
                     } else {
-                        AudioEditor.peaks(path, call.argument<Int>("buckets") ?: 240) { m -> runOnUiThread { result.success(m) } }
+                        AudioEditor.peaks(
+                            path,
+                            call.argument<Int>("buckets") ?: 240,
+                            { pct -> runOnUiThread { channel?.invokeMethod("peaksProgress", pct) } },
+                            { m -> runOnUiThread { result.success(m) } },
+                        )
                     }
                 }
                 "audioExport" -> {
@@ -547,6 +552,10 @@ class MainActivity : AudioServiceActivity() {
                             { ok, err -> runOnUiThread { result.success(hashMapOf<String, Any?>("ok" to ok, "error" to err)) } },
                         )
                     }
+                }
+                "audioPeaksCancel" -> {
+                    AudioEditor.cancelPeaks()
+                    result.success(true)
                 }
                 "audioExportCancel" -> {
                     AudioEditor.cancelled = true
