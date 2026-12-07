@@ -98,3 +98,5 @@ READ_EXTERNAL_STORAGE (<= Android 12). Play restricts all-files access; a declar
 - Recording service (session 30): the microphone foreground service always shows an ongoing notification while it records (title, timer, Pause / Resume / Stop); there is no hidden recording. It is stopped when the recording ends or the app is swiped away. Interrupted recordings stay on the phone only and are shown to the owner to recover or delete.
 
 - Voice clean-up (session 33) runs fully on the phone (no network, no cloud AI); previews are written to the cache folder `fyleon_preview` and deleted at the next preview.
+
+- Background music mix (session 35): the chosen music file is only read; its decoded copy lives next to the output as `<name>.bed` and is deleted when the save ends, is cancelled or fails.

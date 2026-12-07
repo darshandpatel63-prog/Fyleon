@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 
 import '../../core/native/native_bridge.dart';
+import '../../core/storage/prefs.dart';
 import '../../core/remote/remote_settings.dart';
 import '../../core/utils/format.dart';
 import '../../shared/widgets/animations.dart';
@@ -93,6 +94,8 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
       _current = _p.currentIndex ?? widget.index;
       _speed = _p.speed;
       unawaited(AudioEngine.instance.applyEq(ref.read(eqProvider)));
+      AudioEngine.instance.setFadeSeconds(ref.read(fadeBetweenProvider));
+      AudioEngine.instance.enableAutoSave(ref.read(sharedPrefsProvider));
       if (widget.shuffle) unawaited(_p.setShuffleModeEnabled(true));
       _posSub = _p.positionStream.listen((pos) {
         final to = _ab.seekTarget(pos);
@@ -213,6 +216,49 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
             },
           ),
         ),
+      ),
+    );
+  }
+
+  /// Soft transition between songs: seconds of fade out / fade in (0 = off).
+  void _showFadeBetween() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => Consumer(
+        builder: (ctx, ref, _) {
+          final secs = ref.watch(fadeBetweenProvider);
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Align(alignment: Alignment.centerLeft, child: Text('Fade between songs', style: Theme.of(ctx).textTheme.titleLarge)),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Slider(
+                          min: 0,
+                          max: 10,
+                          divisions: 10,
+                          value: secs.toDouble(),
+                          label: fadeSecondsLabel(secs),
+                          onChanged: (v) {
+                            ref.read(fadeBetweenProvider.notifier).set(v.round());
+                            AudioEngine.instance.setFadeSeconds(v.round());
+                          },
+                        ),
+                      ),
+                      SizedBox(width: 48, child: Text(fadeSecondsLabel(secs), textAlign: TextAlign.end)),
+                    ],
+                  ),
+                  Text('Each song fades out at its end and the next one fades in: a soft transition. It is not an overlap of two songs.', style: TextStyle(color: Theme.of(ctx).colorScheme.onSurfaceVariant, fontSize: 12)),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -365,6 +411,8 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
                   showAddToPlaylist(context, ref, [_item.path]);
                 case 7:
                   _showSpeedPitch();
+                case 9:
+                  _showFadeBetween();
                 case 8:
                   setState(() => _skipSilence = !_skipSilence);
                   _p.setSkipSilenceEnabled(_skipSilence);
@@ -383,6 +431,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
               const PopupMenuDivider(),
               const PopupMenuItem(value: 7, child: Text('Speed and pitch...')),
               CheckedPopupMenuItem(value: 8, checked: _skipSilence, child: const Text('Skip silence')),
+              const PopupMenuItem(value: 9, child: Text('Fade between songs...')),
             ],
           ),
         ],

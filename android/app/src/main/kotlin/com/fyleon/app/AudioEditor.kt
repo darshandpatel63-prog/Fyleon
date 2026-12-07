@@ -5,7 +5,11 @@ import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.Executors
 import kotlin.math.PI
@@ -228,7 +232,7 @@ object AudioEditor {
         progress: (Int) -> Unit,
         done: (Boolean, String?) -> Unit,
     ) {
-        exportSegments(listOf(Segment(input, startMs, endMs)), output, "m4a", bitrate, 0L, fadeInMs, fadeOutMs, gainDb, null, progress, done)
+        exportSegments(listOf(Segment(input, startMs, endMs)), output, "m4a", bitrate, 0L, fadeInMs, fadeOutMs, gainDb, null, null, progress, done)
     }
 
     /**
@@ -246,6 +250,7 @@ object AudioEditor {
         fadeOutMs: Long,
         gainDb: Double,
         fx: Map<String, Any?>?,
+        bed: Map<String, Any?>?,
         progress: (Int) -> Unit,
         done: (Boolean, String?) -> Unit,
     ) {
@@ -254,6 +259,9 @@ object AudioEditor {
             val part = File("$output.part")
             var writer: PcmSink? = null
             var voiceFx: VoiceFx? = null
+            var bedReader: BedReader? = null
+            val bedGain = 10.0.pow(((bed?.get("gainDb") as? Number)?.toDouble() ?: -18.0) / 20.0).toFloat()
+            val bedFile = File("$output.bed")
             try {
                 if (segments.isEmpty()) throw IllegalStateException("Nothing to save")
                 val gain = 10.0.pow(gainDb / 20.0).toFloat()
@@ -276,6 +284,8 @@ object AudioEditor {
                     val processed = voiceFx?.process(pcmIn, offIn, frames)
                     val pcm = processed ?: pcmIn
                     val off = if (processed != null) 0 else offIn
+                    // background music: read the same number of frames from the (looping) bed and add it quietly
+                    val bedChunk = bedReader?.read(frames)
                     val out = ShortArray(frames * ch)
                     for (f in 0 until frames) {
                         val idx = written + f
@@ -286,7 +296,8 @@ object AudioEditor {
                             if (left < fadeOut) g *= left.coerceAtLeast(0L).toFloat() / fadeOut
                         }
                         for (c in 0 until ch) {
-                            val v = (pcm[off + f * ch + c] * g).toInt().coerceIn(-32768, 32767)
+                            val raw = pcm[off + f * ch + c].toInt() + (if (bedChunk != null) (bedChunk[f * ch + c] * bedGain).toInt() else 0)
+                            val v = (raw * g).toInt().coerceIn(-32768, 32767)
                             out[f * ch + c] = v.toShort()
                         }
                     }
@@ -306,6 +317,11 @@ object AudioEditor {
                             fadeOut = fadeOutMs * dstRate / 1000L
                             writer = if (format == "wav") WavWriter(part.path, dstRate, dstCh) else AacWriter(part.path, dstRate, dstCh, bitrate)
                             if (fx != null && fx.isNotEmpty()) voiceFx = VoiceFx(dstRate, dstCh, fx)
+                            val bedPath = bed?.get("path") as? String
+                            if (bedPath != null && bedPath.isNotEmpty()) {
+                                // the bed is decoded once into the result's format (max 10 minutes, it loops), then mixed while the main audio is processed
+                                if (decodeBedToFile(bedPath, dstRate, dstCh, bedFile)) bedReader = BedReader(bedFile, dstCh)
+                            }
                         }
                         if (conv == null) conv = Converter(sr, ch, dstRate, dstCh)
                         val c = conv!!.convert(pcm, off, frames)
@@ -326,6 +342,11 @@ object AudioEditor {
                 val w = writer ?: throw IllegalStateException("There is no audio in the selected part")
                 w.finish()
                 writer = null
+                try {
+                    bedReader?.close()
+                } catch (e: Exception) {
+                }
+                bedFile.delete()
                 val target = File(output)
                 if (target.exists()) target.delete()
                 if (!part.renameTo(target)) {
@@ -337,13 +358,51 @@ object AudioEditor {
             } catch (e: Cancelled) {
                 writer?.abort()
                 part.delete()
+                try {
+                    bedReader?.close()
+                } catch (x: Exception) {
+                }
+                bedFile.delete()
                 done(false, "cancelled")
             } catch (e: Throwable) {
                 writer?.abort()
                 part.delete()
+                try {
+                    bedReader?.close()
+                } catch (x: Exception) {
+                }
+                bedFile.delete()
                 done(false, e.message ?: e.javaClass.simpleName)
             }
         }
+    }
+
+    /** Decodes [path] into raw 16-bit PCM (little endian) in the format [dstRate] / [dstCh], at most 10 minutes. false = nothing usable. */
+    private fun decodeBedToFile(path: String, dstRate: Int, dstCh: Int, target: File): Boolean {
+        val maxFrames = 10L * 60L * dstRate
+        var frames = 0L
+        var conv: Converter? = null
+        val os = BufferedOutputStream(FileOutputStream(target))
+        try {
+            try {
+                decode(path, 0, 0, { cancelled || frames >= maxFrames }) { pcm, off, fr, sr, ch ->
+                    if (conv == null) conv = Converter(sr, ch, dstRate, dstCh)
+                    val c = conv!!.convert(pcm, off, fr)
+                    if (c.second > 0) {
+                        val bb = ByteBuffer.allocate(c.second * dstCh * 2).order(ByteOrder.LITTLE_ENDIAN)
+                        bb.asShortBuffer().put(c.first, 0, c.second * dstCh)
+                        os.write(bb.array())
+                        frames += c.second
+                    }
+                }
+            } catch (e: Cancelled) {
+                // reaching the 10 minute limit stops the decoder the same way; a real cancel must go on
+                if (cancelled) throw e
+            }
+        } finally {
+            os.close()
+        }
+        return frames > 0
     }
 
     private fun durationMsOf(path: String): Long {
@@ -489,6 +548,34 @@ private class VoiceFx(private val sr: Int, private val ch: Int, private val p: M
             }
         }
         return out
+    }
+}
+
+/** Reads the decoded background music again and again (loops at the end). */
+private class BedReader(file: File, private val ch: Int) {
+    private val raf = RandomAccessFile(file, "r")
+    private val len = raf.length()
+
+    fun read(frames: Int): ShortArray {
+        val n = frames * ch
+        val out = ShortArray(n)
+        if (len <= 0L) return out
+        val bytes = ByteArray(n * 2)
+        var got = 0
+        while (got < bytes.size) {
+            val r = raf.read(bytes, got, bytes.size - got)
+            if (r <= 0) {
+                raf.seek(0)
+            } else {
+                got += r
+            }
+        }
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(out)
+        return out
+    }
+
+    fun close() {
+        raf.close()
     }
 }
 

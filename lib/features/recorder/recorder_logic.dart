@@ -29,7 +29,12 @@ class RecordProfile {
   /// What the file will be, in plain words (the label always matches what is really recorded).
   String get summary {
     final ch = channels == 1 ? 'mono' : 'stereo';
-    final khz = sampleRate % 1000 == 0 ? '${sampleRate ~/ 1000}' : (sampleRate / 1000).toStringAsFixed(1);
+    var khz = (sampleRate / 1000).toStringAsFixed(2); // 44100 -> 44.10, 22050 -> 22.05, 48000 -> 48.00
+    if (khz.endsWith('.00')) {
+      khz = khz.substring(0, khz.length - 3);
+    } else if (khz.endsWith('0')) {
+      khz = khz.substring(0, khz.length - 1);
+    }
     return format == 'wav' ? 'WAV 16-bit · $khz kHz · $ch' : 'AAC · ${bitRate ~/ 1000} kbps · $khz kHz · $ch';
   }
 
@@ -151,4 +156,65 @@ String? validateNewFileName(String raw, String ext, bool Function(String candida
   if (base.length > 100) return 'The name can have at most 100 letters.';
   if (name != currentName && exists(name)) return 'A file with this name already exists.';
   return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Session 35: the owner's own recording quality
+
+/// "Custom" quality: the owner chooses format, sample rate, mono / stereo and (for AAC) the bit rate.
+class CustomRecordProfile {
+  const CustomRecordProfile({this.format = 'aac', this.sampleRate = 44100, this.channels = 1, this.bitRate = 128000});
+
+  final String format;
+  final int sampleRate;
+  final int channels;
+  final int bitRate;
+
+  static const sampleRates = <int>[16000, 22050, 44100, 48000];
+  static const bitRates = <int>[32000, 64000, 96000, 128000, 192000, 256000, 320000];
+
+  CustomRecordProfile copyWith({String? format, int? sampleRate, int? channels, int? bitRate}) => CustomRecordProfile(
+        format: format ?? this.format,
+        sampleRate: sampleRate ?? this.sampleRate,
+        channels: channels ?? this.channels,
+        bitRate: bitRate ?? this.bitRate,
+      );
+
+  /// A message when the combination makes no sense, null when it is fine.
+  String? validate() {
+    if (format != 'aac' && format != 'wav') return 'Choose AAC (small) or WAV (uncompressed).';
+    if (!sampleRates.contains(sampleRate)) return 'Choose one of the listed sample rates.';
+    if (channels != 1 && channels != 2) return 'Choose mono or stereo.';
+    if (format == 'aac' && !bitRates.contains(bitRate)) return 'Choose one of the listed bit rates.';
+    return null;
+  }
+
+  /// A hint (not an error) when the choice wastes space or sounds poor, null when it is sensible.
+  String? advice() {
+    if (format == 'wav') return sampleRate >= 44100 && channels == 2 ? 'WAV stereo is very large: ${sizePerMinute(toProfile())}.' : null;
+    final perChannel = bitRate / channels;
+    if (perChannel < 48000 && sampleRate >= 44100) return 'A low bit rate with a high sample rate sounds muffled. Try a higher bit rate or a lower sample rate.';
+    if (perChannel > 160000 && sampleRate <= 22050) return 'A high bit rate does not help at a low sample rate. Lower the bit rate to save space.';
+    return null;
+  }
+
+  RecordProfile toProfile() => RecordProfile(
+        id: 'custom',
+        label: 'Custom',
+        hint: 'Your own settings',
+        format: format,
+        sampleRate: sampleRate,
+        channels: channels,
+        bitRate: format == 'wav' ? 0 : bitRate,
+      );
+
+  String encode() => '$format|$sampleRate|$channels|$bitRate';
+
+  static CustomRecordProfile decode(String? raw) {
+    if (raw == null) return const CustomRecordProfile();
+    final p = raw.split('|');
+    if (p.length != 4) return const CustomRecordProfile();
+    final r = CustomRecordProfile(format: p[0], sampleRate: int.tryParse(p[1]) ?? 44100, channels: int.tryParse(p[2]) ?? 1, bitRate: int.tryParse(p[3]) ?? 128000);
+    return r.validate() == null ? r : const CustomRecordProfile();
+  }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
@@ -67,6 +68,7 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
   _Mode _mode = _Mode.keep;
   ExportFormat _format = ExportFormat.m4a;
   EnhanceSettings _fx = const EnhanceSettings();
+  BedMusic? _bed;
   bool _previewingFx = false;
   List<({String path, int size})> _saved = const [];
   EditPlan? _savedPlan;
@@ -159,7 +161,7 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
 
   /// Makes a 15 second sample WITH the clean-up and plays it, so the owner can listen before saving.
   Future<void> _hearCleanUp() async {
-    if (_fx.isOff || _previewingFx) return;
+    if ((_fx.isOff && _bed == null) || _previewingFx) return;
     setState(() {
       _previewingFx = true;
       _error = null;
@@ -184,6 +186,7 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
         format: 'm4a',
         bitrate: 128000,
         fx: _fx.toMap(),
+        bed: _bed?.toMap(),
       );
       if (!r.ok || !File(out).existsSync()) {
         if (mounted) setState(() => _error = 'The sample could not be made: ${r.error ?? 'unknown error'}');
@@ -197,6 +200,29 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
     } finally {
       if (mounted) setState(() => _previewingFx = false);
     }
+  }
+
+  /// Choose a song (or a video's sound) that plays quietly under the audio.
+  Future<void> _pickBed() async {
+    PlatformFile? picked;
+    try {
+      picked = await FilePicker.pickFile();
+    } catch (_) {
+      setState(() => _error = 'Could not open the file picker.');
+      return;
+    }
+    final path = picked?.path;
+    if (path == null) return;
+    final bed = BedMusic(path);
+    final err = bed.validate(mainPath: widget.item.path);
+    setState(() {
+      if (err != null) {
+        _error = err;
+      } else {
+        _bed = bed;
+        _error = null;
+      }
+    });
   }
 
   void _normalise() {
@@ -333,6 +359,7 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
         fadeOutMs: plan.fadeOutMs,
         gainDb: plan.gainDb,
         fx: _fx.toMap(),
+        bed: _bed?.toMap(),
       );
       if (r.ok && File(out).existsSync()) {
         done.add((path: out, size: File(out).lengthSync()));
@@ -542,14 +569,40 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
           alignment: Alignment.centerLeft,
           child: OutlinedButton.icon(
             icon: const Icon(Icons.hearing_rounded),
-            label: Text(_previewingFx ? 'Preparing...' : 'Hear 15 seconds with clean-up'),
-            onPressed: canEdit && !_fx.isOff && !_previewingFx ? _hearCleanUp : null,
+            label: Text(_previewingFx ? 'Preparing...' : 'Hear 15 seconds with clean-up / music'),
+            onPressed: canEdit && (!_fx.isOff || _bed != null) && !_previewingFx ? _hearCleanUp : null,
           ),
         ),
         Text(
           'Classic filters, not AI: they reduce rumble, mains hum and quiet hiss between words and even out the loudness. They cannot remove loud noise or other voices, and a strong setting can make the voice sound a little closed. Listen first. The original is never changed.',
           style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
         ),
+        const Divider(height: 28),
+        Text('Background music', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 6),
+        if (_bed == null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(icon: const Icon(Icons.library_music_rounded), label: const Text('Add music under the voice...'), onPressed: canEdit ? _pickBed : null),
+          )
+        else ...[
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.music_note_rounded),
+            title: Text(p.basename(_bed!.path), maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: const Text('Plays quietly under the audio and repeats until it ends'),
+            trailing: IconButton(tooltip: 'Remove', icon: const Icon(Icons.close_rounded), onPressed: canEdit ? () => setState(() => _bed = null) : null),
+          ),
+          _label('Music volume', _bed!.gainLabel()),
+          Slider(
+            min: minBedGainDb,
+            max: maxBedGainDb,
+            divisions: 34,
+            value: _bed!.gainDb.clamp(minBedGainDb, maxBedGainDb).toDouble(),
+            onChanged: canEdit ? (v) => setState(() => _bed = _bed!.withGain(v)) : null,
+          ),
+        ],
+        Text('The music is not touched by the voice clean-up. Use a song you are allowed to use. At most the first 10 minutes of it are used, then it starts again.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
         const Divider(height: 28),
         Text('Format', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 6),
@@ -630,7 +683,7 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
         const SizedBox(height: 8),
         Text(_saved.length == 1 ? 'Saved' : 'Saved ${_saved.length} files', textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
-        Text([_savedPlan?.describe() ?? '', if (!_fx.isOff) _fx.describe()].where((e) => e.isNotEmpty).join(' · '), textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+        Text([_savedPlan?.describe() ?? '', if (!_fx.isOff) _fx.describe(), if (_bed != null) 'with background music'].where((e) => e.isNotEmpty).join(' · '), textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
         const SizedBox(height: 10),
         for (final f in _saved)
           Card(

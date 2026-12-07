@@ -52,7 +52,7 @@ String hzLabel(double hz) => hz >= 1000 ? '${(hz / 1000).toStringAsFixed(hz % 10
 
 /// Equalizer + volume boost as the owner left them. OFF by default (blueprint 7.1).
 class EqSettings {
-  const EqSettings({this.enabled = false, this.presetId = 'flat', this.custom, this.boostDb = 0});
+  const EqSettings({this.enabled = false, this.presetId = 'flat', this.custom, this.boostDb = 0, this.spatial = 0, this.limiter = false});
 
   final bool enabled;
 
@@ -65,14 +65,24 @@ class EqSettings {
   /// Volume boost in dB, 0 = off. Max 6 (no limiter exists yet, so it stays small).
   final double boostDb;
 
-  EqSettings copyWith({bool? enabled, String? presetId, List<double>? custom, double? boostDb}) => EqSettings(
+  /// "Fyleon spatial sound": strength 0-100 % (0 = off), uses the phone's Virtualizer effect.
+  final int spatial;
+
+  /// Limiter on: protects against distortion. Always on while a volume boost is used.
+  final bool limiter;
+
+  bool get useLimiter => limiter || boostDb > 0;
+
+  EqSettings copyWith({bool? enabled, String? presetId, List<double>? custom, double? boostDb, int? spatial, bool? limiter}) => EqSettings(
         enabled: enabled ?? this.enabled,
         presetId: presetId ?? this.presetId,
         custom: custom ?? this.custom,
         boostDb: (boostDb ?? this.boostDb).clamp(0, 6).toDouble(),
+        spatial: (spatial ?? this.spatial).clamp(0, 100),
+        limiter: limiter ?? this.limiter,
       );
 
-  String encode() => jsonEncode({'e': enabled, 'p': presetId, if (custom != null) 'c': custom, 'b': boostDb});
+  String encode() => jsonEncode({'e': enabled, 'p': presetId, if (custom != null) 'c': custom, 'b': boostDb, 's': spatial, 'l': limiter});
 
   static EqSettings decode(String? raw) {
     if (raw == null || raw.isEmpty) return const EqSettings();
@@ -85,6 +95,8 @@ class EqSettings {
         presetId: j['p'] is String ? j['p'] as String : 'flat',
         custom: c is List ? [for (final v in c) if (v is num) v.toDouble()] : null,
         boostDb: j['b'] is num ? (j['b'] as num).toDouble().clamp(0, 6).toDouble() : 0,
+        spatial: j['s'] is num ? (j['s'] as num).toInt().clamp(0, 100) : 0,
+        limiter: j['l'] == true,
       );
     } catch (_) {
       return const EqSettings();

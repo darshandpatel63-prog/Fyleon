@@ -279,3 +279,33 @@ class EnhanceSettings {
 
 /// Post-export full-screen ad: shown when the owner leaves a result screen, on every [every]-th saved result. Never while saving.
 bool exportInterstitialDue({required bool enabled, required int saved, required int every}) => enabled && every > 0 && saved > 0 && saved % every == 0;
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Session 35: background music under a recording (mix)
+
+const defaultBedGainDb = -18.0;
+const minBedGainDb = -40.0;
+const maxBedGainDb = -6.0;
+
+/// A song that plays quietly under the edited audio (it repeats until the audio ends). Not changed by clean-up or voice filters.
+class BedMusic {
+  const BedMusic(this.path, {this.gainDb = defaultBedGainDb});
+
+  final String path;
+  final double gainDb;
+
+  BedMusic withGain(double db) => BedMusic(path, gainDb: db.clamp(minBedGainDb, maxBedGainDb).toDouble());
+
+  /// A message for the owner when this cannot be used, null when it is fine.
+  String? validate({String? mainPath}) {
+    if (path.isEmpty) return 'Choose a song for the background.';
+    if (mainPath != null && mainPath == path) return 'The background music must be a different file than the audio you edit.';
+    if (gainDb < minBedGainDb || gainDb > maxBedGainDb) return 'The background volume must stay between ${minBedGainDb.round()} and ${maxBedGainDb.round()} dB.';
+    return null;
+  }
+
+  Map<String, Object> toMap() => {'path': path, 'gainDb': gainDb};
+
+  /// "-18 dB" style label (the quieter, the lower).
+  String gainLabel() => '${gainDb.round()} dB';
+}

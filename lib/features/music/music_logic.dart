@@ -429,3 +429,20 @@ String speedLabel(double v) {
   final t = r == r.roundToDouble() ? r.toStringAsFixed(0) : r.toString();
   return '${t}x';
 }
+
+
+/// Soft transition between songs (Session 35): volume 0..1 at [pos] of a song of length [dur]: a straight fade in over the first
+/// [fade] and a fade out over the last [fade] (each at most half of the song, so very short songs still work). 1 when off.
+double fadeBetweenVolume(Duration pos, Duration dur, Duration fade) {
+  if (fade <= Duration.zero || dur <= Duration.zero) return 1;
+  var f = fade;
+  if (f * 2 > dur) f = dur ~/ 2;
+  if (f <= Duration.zero) return 1;
+  final fin = pos.inMilliseconds / f.inMilliseconds;
+  final fout = (dur - pos).inMilliseconds / f.inMilliseconds;
+  final v = fin < fout ? fin : fout;
+  return v >= 1 ? 1 : (v < 0 ? 0 : v);
+}
+
+/// "Off" / "3 s"
+String fadeSecondsLabel(int s) => s <= 0 ? 'Off' : '$s s';

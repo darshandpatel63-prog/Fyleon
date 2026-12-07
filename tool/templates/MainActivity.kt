@@ -548,9 +548,24 @@ class MainActivity : AudioServiceActivity() {
                             (call.argument<Number>("fadeOutMs") ?: 0).toLong(),
                             (call.argument<Number>("gainDb") ?: 0).toDouble(),
                             call.argument<Map<String, Any?>>("fx"),
+                            call.argument<Map<String, Any?>>("bed"),
                             { pct -> runOnUiThread { channel?.invokeMethod("editProgress", pct) } },
                             { ok, err -> runOnUiThread { result.success(hashMapOf<String, Any?>("ok" to ok, "error" to err)) } },
                         )
+                    }
+                }
+                // Session 35: spatial sound (Virtualizer) + limiter on the music player's audio session
+                "audioFxApply" -> {
+                    try {
+                        result.success(
+                            AudioFx.apply(
+                                call.argument<Int>("session") ?: 0,
+                                call.argument<Int>("spatial") ?: 0,
+                                call.argument<Boolean>("limiter") == true,
+                            ),
+                        )
+                    } catch (e: Throwable) {
+                        result.success(hashMapOf<String, Any>("spatial" to false, "limiter" to false))
                     }
                 }
                 "audioPeaksCancel" -> {

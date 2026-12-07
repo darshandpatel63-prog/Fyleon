@@ -347,6 +347,43 @@ class _EqSheetState extends ConsumerState<_EqSheet> {
                 ],
               ),
               Text('Small steps only: there is no limiter yet, so a high boost can crackle. Switch it off if it does.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                title: const Text('Protect from distortion (limiter)'),
+                subtitle: const Text('Keeps loud peaks from crackling. Always on while the volume boost is used.'),
+                value: s.useLimiter,
+                onChanged: s.boostDb > 0 ? null : (v) => ref.read(eqProvider.notifier).set(s.copyWith(limiter: v)),
+              ),
+              const Divider(height: 24),
+              Text('Fyleon spatial sound', style: Theme.of(context).textTheme.titleSmall),
+              Row(
+                children: [
+                  Expanded(
+                    child: Slider(
+                      min: 0,
+                      max: 100,
+                      divisions: 10,
+                      value: s.spatial.toDouble(),
+                      label: s.spatial == 0 ? 'Off' : '${s.spatial} %',
+                      onChanged: (v) => ref.read(eqProvider.notifier).set(s.copyWith(spatial: v.round())),
+                    ),
+                  ),
+                  SizedBox(width: 56, child: Text(s.spatial == 0 ? 'Off' : '${s.spatial} %', textAlign: TextAlign.end)),
+                ],
+              ),
+              ValueListenableBuilder<({bool spatial, bool limiter})?>(
+                valueListenable: AudioEngine.instance.fxStatus,
+                builder: (context, st, _) {
+                  final unsupported = (s.spatial > 0 && st != null && !st.spatial) || (s.useLimiter && st != null && !st.limiter);
+                  return Text(
+                    unsupported
+                        ? 'This phone does not support ${(s.spatial > 0 && st != null && !st.spatial) ? 'the spatial effect' : 'the limiter'}, so it stays off.'
+                        : "Uses your phone's own virtual-surround effect. Best with headphones; not every phone supports it. This is not Dolby.",
+                    style: TextStyle(color: unsupported ? scheme.error : scheme.onSurfaceVariant, fontSize: 12),
+                  );
+                },
+              ),
               const SizedBox(height: 8),
               Align(
                 alignment: Alignment.centerRight,

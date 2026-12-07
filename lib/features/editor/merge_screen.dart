@@ -46,6 +46,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
   int _fadeOutMs = 0;
   double _gainDb = 0;
   ExportFormat _format = ExportFormat.m4a;
+  EnhanceSettings _fx = const EnhanceSettings();
   int _bitrate = 128000;
   bool _saving = false;
   int _progress = 0;
@@ -158,6 +159,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
       fadeInMs: _fadeInMs,
       fadeOutMs: _fadeOutMs,
       gainDb: _gainDb,
+      fx: _fx.toMap(),
     );
     _progSub?.cancel();
     if (!mounted) return;
@@ -273,6 +275,26 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
         ),
         _label('Volume', _gainDb == 0 ? 'Unchanged' : '${_gainDb > 0 ? '+' : ''}${_gainDb.toStringAsFixed(1)} dB'),
         Slider(min: -12, max: 12, divisions: 48, value: _gainDb.clamp(-12, 12).toDouble(), onChanged: can ? (v) => setState(() => _gainDb = v) : null),
+        const Divider(height: 28),
+        Text('Voice clean-up (for the whole merged file)', style: Theme.of(context).textTheme.titleSmall),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            for (final pr in voiceFxPresets) ChoiceChip(label: Text(pr.label), selected: _fx.presetId == pr.id, onSelected: can ? (_) => setState(() => _fx = _fx.copyWith(presetId: pr.id)) : null),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(voiceFxPresetById(_fx.presetId).hint, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final hz in humChoices) ChoiceChip(label: Text(humLabel(hz)), selected: _fx.humHz == hz, onSelected: can ? (_) => setState(() => _fx = _fx.copyWith(humHz: hz)) : null),
+          ],
+        ),
+        Text('Meant for speech (lectures, recordings). Leave it Off for music.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
         const Divider(height: 28),
         Text('Format', style: Theme.of(context).textTheme.titleSmall),
         const SizedBox(height: 6),

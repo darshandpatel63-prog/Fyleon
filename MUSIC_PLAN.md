@@ -52,3 +52,18 @@ Widgets: Files > Home widgets > Add (or long-press home screen > Widgets > Fyleo
 - **Player**: Queue sheet ("Up next", tap = jump), Speed and pitch sheet (0.5-2x, pitch 0.7-1.4), Skip silence switch, **sleep timer now lives in the engine** (keeps counting when the player screen is closed) and **fades the last 15 seconds**.
 - **Playlists**: share as an `.m3u` file; import an `.m3u` / `.m3u8` file (relative paths, file:// addresses, Windows paths by file name; web streams skipped).
 - **Recordings list**: Edit audio, Rename (keeps its real recording time), Share, Delete.
+
+## Session 35 additions
+- **Background music under a recording** (editor): pick any song / video sound, volume -40..-6 dB (default -18), it repeats until the audio ends, mixed in the native engine (`BedReader`, decoded once to a temp file in the result's format, max 10 minutes); works in Keep / Cut it out / Split and in the 15-second listen-first sample.
+- **Limiter** (`DynamicsProcessing`, Android 9+) and **Fyleon spatial sound** (the phone's `Virtualizer`, 0-100 %) on the music player's audio session: switches in the equalizer panel, honest message when the phone refuses (`AudioFx.kt`, `fxStatus`). Not Dolby.
+- **Soft transition between songs** (More > Fade between songs, 0-10 s): fade out at the end, fade in at the start (not an overlap; real crossfade still needs a second player).
+- **Position saved while the screen is closed** (engine auto-save every 5 s) so "Continue" is right.
+- **Recorder**: Custom quality (format, sample rate, mono / stereo, bit rate, advice when the choice is wasteful), microphone choice (built-in / headset / USB, refresh button).
+- **Merge**: voice clean-up for the whole merged file.
+## What is still open in the music plan (after session 35)
+1. MP3 / FLAC / Opus output (MP3 needs a licence-checked encoder; Opus / FLAC possible with MediaCodec but need container writing).
+2. Real crossfade (two overlapping songs) - needs a second player or a native engine; just_audio_background allows one player.
+3. Video player: equalizer panel (video uses its own Media3 `FxChain`; the settings model can be shared).
+4. Voice clean-up v2: spectral noise reduction, de-click, loudness (LUFS) normalise, ML model (licence check).
+5. M8: native ad in the centre tile of the player (optional, policy-sensitive).
+6. Ideas: widget "now playing", per-song lyrics inside tags, sleep timer "after N songs", mixing two music tracks with ducking.

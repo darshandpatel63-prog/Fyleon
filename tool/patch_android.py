@@ -519,12 +519,13 @@ def patch_audio_editor():
     """Session 28: the native audio editor engine (AudioEditor.kt) is copied next to MainActivity. Safe to run again."""
     kotlin_root = ROOT / "android/app/src/main/kotlin"
     mains = list(kotlin_root.rglob("MainActivity.kt")) if kotlin_root.exists() else []
-    src = (ROOT / "tool/templates/AudioEditor.kt").read_text("utf-8")
-    dests = [m.parent / "AudioEditor.kt" for m in mains] or [kotlin_root / "com/fyleon/app/AudioEditor.kt"]
-    for d in dests:
-        d.parent.mkdir(parents=True, exist_ok=True)
-        d.write_text(src, "utf-8")
-    print("audio editor ok (AudioEditor.kt)")
+    for name in ("AudioEditor.kt", "AudioFx.kt"):
+        src = (ROOT / "tool/templates" / name).read_text("utf-8")
+        dests = [m.parent / name for m in mains] or [kotlin_root / "com/fyleon/app" / name]
+        for d in dests:
+            d.parent.mkdir(parents=True, exist_ok=True)
+            d.write_text(src, "utf-8")
+    print("audio editor ok (AudioEditor.kt, AudioFx.kt)")
 
 
 def patch_recording_service():

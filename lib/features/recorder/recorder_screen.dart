@@ -44,6 +44,8 @@ enum _Rec { idle, recording, paused }
 
 class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBindingObserver {
   static const _profileKey = 'recorder_profile_v1';
+  static const _customKey = 'recorder_custom_v1';
+  static const _deviceKey = 'recorder_device_v1';
 
   final AudioRecorder _rec = AudioRecorder();
   _Rec _state = _Rec.idle;
@@ -62,6 +64,9 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
   bool _serviceOn = false; // the foreground service (notification) is running: recording continues in the background
   StreamSubscription<String>? _ctlSub;
   List<File> _interrupted = const [];
+  CustomRecordProfile _custom = const CustomRecordProfile();
+  List<InputDevice> _devices = const [];
+  String? _deviceId; // null = the phone's default microphone
   int? _freeBytes; // free space where the recordings are saved (null = unknown)
   bool _checkingSpace = false;
   int _ticks = 0;
@@ -71,7 +76,11 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _profile = profileById(ref.read(sharedPrefsProvider).getString(_profileKey));
+    final prefs = ref.read(sharedPrefsProvider);
+    _custom = CustomRecordProfile.decode(prefs.getString(_customKey));
+    final savedId = prefs.getString(_profileKey);
+    _profile = savedId == 'custom' ? _custom.toProfile() : profileById(savedId);
+    _deviceId = prefs.getString(_deviceKey);
     _checkEncoders();
     _loadFiles();
     // buttons of the recording notification
@@ -111,6 +120,14 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
     }
   }
 
+  /// The microphones Android offers right now (built-in, headset, USB ...).
+  Future<void> _refreshDevices() async {
+    try {
+      final list = await _rec.listInputDevices();
+      if (mounted) setState(() => _devices = list);
+    } catch (_) {}
+  }
+
   Future<void> _checkEncoders() async {
     // only profiles this phone can really record are offered (blueprint 6.5.2)
     for (final fmt in {'aac': AudioEncoder.aacLc, 'wav': AudioEncoder.wav}.entries) {
@@ -119,6 +136,7 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
       } catch (_) {}
     }
     if (_supported.isEmpty) _supported.add('aac'); // let the real start() report a clear error
+    await _refreshDevices();
     if (!_supported.contains(_profile.format)) _profile = recordProfiles.firstWhere((x) => _supported.contains(x.format));
     if (mounted) setState(() {});
   }
@@ -217,6 +235,7 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
         sampleRate: _profile.sampleRate,
         numChannels: _profile.channels,
         bitRate: _profile.bitRate == 0 ? 128000 : _profile.bitRate,
+        device: _devices.where((d) => d.id == _deviceId).isEmpty ? null : _devices.firstWhere((d) => d.id == _deviceId),
       );
       // the music must not keep playing into the recording
       await AudioEngine.instance.player.pause();
@@ -394,6 +413,70 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
     }
   }
 
+  Widget _customEditor(ColorScheme scheme, bool busy) {
+    final c = _custom;
+    final advice = c.advice();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Format', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+          Wrap(spacing: 8, children: [
+            for (final f in const ['aac', 'wav'])
+              if (_supported.contains(f))
+                ChoiceChip(label: Text(f == 'aac' ? 'AAC (small)' : 'WAV (large)'), selected: c.format == f, onSelected: busy ? null : (_) => _setCustom(c.copyWith(format: f))),
+          ]),
+          const SizedBox(height: 6),
+          Text('Sample rate', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+          Wrap(spacing: 8, children: [
+            for (final r in CustomRecordProfile.sampleRates)
+              ChoiceChip(label: Text('${r % 1000 == 0 ? r ~/ 1000 : (r / 1000).toStringAsFixed(2)} kHz'), selected: c.sampleRate == r, onSelected: busy ? null : (_) => _setCustom(c.copyWith(sampleRate: r))),
+          ]),
+          const SizedBox(height: 6),
+          Text('Channels', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+          Wrap(spacing: 8, children: [
+            ChoiceChip(label: const Text('Mono'), selected: c.channels == 1, onSelected: busy ? null : (_) => _setCustom(c.copyWith(channels: 1))),
+            ChoiceChip(label: const Text('Stereo'), selected: c.channels == 2, onSelected: busy ? null : (_) => _setCustom(c.copyWith(channels: 2))),
+          ]),
+          if (c.format == 'aac') ...[
+            const SizedBox(height: 6),
+            Text('Bit rate', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
+            Wrap(spacing: 8, children: [
+              for (final b in CustomRecordProfile.bitRates)
+                ChoiceChip(label: Text('${b ~/ 1000} kbps'), selected: c.bitRate == b, onSelected: busy ? null : (_) => _setCustom(c.copyWith(bitRate: b))),
+            ]),
+          ],
+          if (advice != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(advice, style: TextStyle(color: scheme.error, fontSize: 12))),
+        ],
+      ),
+    );
+  }
+
+  /// Which microphone to use (built-in, headset, USB ...). The list is what Android reports right now.
+  Widget _micPicker(ColorScheme scheme, bool busy) {
+    final known = _devices.any((d) => d.id == _deviceId);
+    return Row(
+      children: [
+        Icon(Icons.mic_none_rounded, color: scheme.onSurfaceVariant, size: 20),
+        const SizedBox(width: 8),
+        Expanded(
+          child: DropdownButton<String?>(
+            isExpanded: true,
+            value: known ? _deviceId : null,
+            hint: const Text('Phone microphone (default)'),
+            items: [
+              const DropdownMenuItem<String?>(value: null, child: Text('Phone microphone (default)')),
+              for (final d in _devices) DropdownMenuItem<String?>(value: d.id, child: Text(d.label.isEmpty ? 'Microphone ${d.id}' : d.label, overflow: TextOverflow.ellipsis)),
+            ],
+            onChanged: busy ? null : _pickDevice,
+          ),
+        ),
+        IconButton(tooltip: 'Look for microphones again', icon: const Icon(Icons.refresh_rounded), onPressed: busy ? null : _refreshDevices),
+      ],
+    );
+  }
+
   /// Interrupted recordings (the app was closed or the phone switched off while recording).
   Widget _interruptedCard(ColorScheme scheme) {
     return Padding(
@@ -463,6 +546,33 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
       await f.delete();
     } catch (_) {}
     await _loadFiles();
+  }
+
+  void _pickCustom() {
+    if (_state != _Rec.idle) return;
+    setState(() => _profile = _custom.toProfile());
+    ref.read(sharedPrefsProvider).setString(_profileKey, 'custom');
+  }
+
+  void _setCustom(CustomRecordProfile c) {
+    if (_state != _Rec.idle) return;
+    setState(() {
+      _custom = c;
+      _profile = c.toProfile();
+    });
+    final prefs = ref.read(sharedPrefsProvider);
+    prefs.setString(_customKey, c.encode());
+    prefs.setString(_profileKey, 'custom');
+  }
+
+  void _pickDevice(String? id) {
+    setState(() => _deviceId = id);
+    final prefs = ref.read(sharedPrefsProvider);
+    if (id == null) {
+      prefs.remove(_deviceKey);
+    } else {
+      prefs.setString(_deviceKey, id);
+    }
   }
 
   void _pickProfile(RecordProfile pr) {
@@ -632,8 +742,12 @@ class _RecorderScreenState extends ConsumerState<RecorderScreen> with WidgetsBin
                             selected: pr.id == _profile.id,
                             onSelected: busy ? null : (_) => _pickProfile(pr),
                           ),
+                      ChoiceChip(label: const Text('Custom'), selected: _profile.id == 'custom', onSelected: busy ? null : (_) => _pickCustom()),
                     ],
                   ),
+                  if (_profile.id == 'custom') _customEditor(scheme, busy),
+                  const SizedBox(height: 10),
+                  _micPicker(scheme, busy),
                   const SizedBox(height: 6),
                   Text('${_profile.summary}\n${_profile.hint} · ${sizePerMinute(_profile)}', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
                   if (_freeBytes != null) ...[

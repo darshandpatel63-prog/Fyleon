@@ -3,7 +3,9 @@ import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/native/native_bridge.dart';
 import '../../core/utils/platform_utils.dart';
 import '../music/eq_logic.dart';
 import '../music/music_logic.dart';
@@ -79,6 +81,23 @@ class AudioEngine {
     }
   }
 
+  EqSettings _lastEq = const EqSettings();
+  StreamSubscription<int?>? _sessionSub;
+
+  /// What the phone really does with "spatial sound" / limiter right now (null = not asked yet).
+  final ValueNotifier<({bool spatial, bool limiter})?> fxStatus = ValueNotifier(null);
+
+  /// Spatial sound (Virtualizer) + limiter on the player's audio session (Session 35).
+  Future<void> applyFx(EqSettings s) async {
+    _lastEq = s;
+    if (!isAndroid) return;
+    try {
+      final id = player.androidAudioSessionId;
+      if (id == null || id <= 0) return;
+      fxStatus.value = await NativeBridge.instance.audioFxApply(session: id, spatial: s.spatial, limiter: s.useLimiter);
+    } catch (_) {}
+  }
+
   /// Sends the owner's equalizer + boost settings to the phone. Never throws (a phone without the effect just plays normally).
   Future<void> applyEq(EqSettings s) async {
     if (!isAndroid) return;
@@ -100,6 +119,9 @@ class AudioEngine {
     } catch (e) {
       debugPrint('Volume boost not available: $e');
     }
+    unawaited(applyFx(s));
+    // a new song can bring a new audio session: the effects follow it
+    _sessionSub ??= player.androidAudioSessionIdStream.listen((_) => applyFx(_lastEq));
   }
 
   /// Android 13+ needs this to show the playback notification (playback itself works without it).
@@ -121,6 +143,43 @@ class AudioEngine {
       initialPosition: start,
     );
     queuePaths = [path];
+  }
+
+  // ------------------------------------------------------------------ soft transition between songs (Session 35)
+  int _fadeSeconds = 0;
+  double _lastFadeVolume = 1;
+  StreamSubscription<Duration>? _fadeSub;
+
+  /// 0 = off. Songs fade out at their end and fade in at their start (a soft transition, not an overlap).
+  void setFadeSeconds(int seconds) {
+    _fadeSeconds = seconds.clamp(0, 10);
+    _fadeSub ??= player.positionStream.listen((pos) {
+      if (_fadeSeconds <= 0 || _sleepEnd != null) return; // the sleep timer's own fade has priority
+      final dur = player.duration;
+      if (dur == null) return;
+      final v = fadeBetweenVolume(pos, dur, Duration(seconds: _fadeSeconds));
+      if ((v - _lastFadeVolume).abs() > 0.02 || (v == 1 && _lastFadeVolume != 1)) {
+        _lastFadeVolume = v;
+        player.setVolume(v);
+      }
+    });
+    if (_fadeSeconds == 0 && _lastFadeVolume != 1) {
+      _lastFadeVolume = 1;
+      player.setVolume(1.0);
+    }
+  }
+
+  // ------------------------------------------------------------------ saving the position while the screen is closed (Session 35)
+  Timer? _autoSaveTimer;
+
+  /// Every 5 seconds while a queue is loaded, writes where the music is (so "Continue" is right even when the player screen is closed).
+  void enableAutoSave(SharedPreferences prefs) {
+    _autoSaveTimer ??= Timer.periodic(const Duration(seconds: 5), (_) {
+      if (queuePaths.isEmpty || player.audioSource == null || player.processingState == ProcessingState.idle) return;
+      try {
+        prefs.setString('music_saved_queue_v1', SavedQueue(paths: queuePaths, index: player.currentIndex ?? 0, positionMs: player.position.inMilliseconds).trimmed().encode());
+      } catch (_) {}
+    });
   }
 
   // ------------------------------------------------------------------ sleep timer (Session 32)

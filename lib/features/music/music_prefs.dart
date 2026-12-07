@@ -179,3 +179,19 @@ class TagIndexNotifier extends Notifier<TagIndexState> {
 }
 
 final tagIndexProvider = NotifierProvider<TagIndexNotifier, TagIndexState>(TagIndexNotifier.new);
+
+
+/// Session 35: soft transition between songs, in seconds (0 = off, at most 10).
+class FadeBetweenNotifier extends Notifier<int> {
+  static const _key = 'music_fade_between_v1';
+
+  @override
+  int build() => (ref.read(sharedPrefsProvider).getInt(_key) ?? 0).clamp(0, 10);
+
+  Future<void> set(int seconds) {
+    state = seconds.clamp(0, 10);
+    return ref.read(sharedPrefsProvider).setInt(_key, state);
+  }
+}
+
+final fadeBetweenProvider = NotifierProvider<FadeBetweenNotifier, int>(FadeBetweenNotifier.new);

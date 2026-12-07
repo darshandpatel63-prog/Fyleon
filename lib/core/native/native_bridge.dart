@@ -704,11 +704,13 @@ class NativeBridge {
     int fadeOutMs = 0,
     double gainDb = 0,
     Map<String, Object>? fx,
+    Map<String, Object>? bed,
   }) async {
     if (!isAndroid) return (ok: false, error: 'Only on Android');
     try {
       final r = await _channel.invokeMethod<Map<Object?, Object?>>('audioExportSegments', {
         if (fx != null && fx.isNotEmpty) 'fx': fx,
+        if (bed != null) 'bed': bed,
         'segments': segments,
         'output': output,
         'format': format,
@@ -725,6 +727,18 @@ class NativeBridge {
   }
 
   Future<bool> cancelAudioExport() => _bool('audioExportCancel');
+
+  /// Session 35: switches the Virtualizer ("spatial sound", 0-100 %) and the limiter on the player's audio session.
+  /// Returns what really works on this phone (an effect the phone refuses is reported as false).
+  Future<({bool spatial, bool limiter})> audioFxApply({required int session, required int spatial, required bool limiter}) async {
+    if (!isAndroid) return (spatial: false, limiter: false);
+    try {
+      final r = await _channel.invokeMethod<Map<Object?, Object?>>('audioFxApply', {'session': session, 'spatial': spatial, 'limiter': limiter});
+      return (spatial: r?['spatial'] == true, limiter: r?['limiter'] == true);
+    } catch (_) {
+      return (spatial: false, limiter: false);
+    }
+  }
 
   /// Session 34: stops the waveform job (leaving the editor).
   Future<bool> cancelAudioPeaks() => _bool('audioPeaksCancel');
