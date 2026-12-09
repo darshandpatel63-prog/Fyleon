@@ -14,7 +14,7 @@ class RemoteSettings {
     this.interstitialEnabled = true,
     this.rewardedEnabled = true,
     this.nativeEnabled = true,
-    this.nativeEveryNItems = 4,
+    this.nativeEveryNItems = 6,
     this.nativeMaxPerList = 6,
     this.dashNativeEveryNItems = 3,
     this.interstitialEveryNFileCloses = 4,
@@ -119,7 +119,7 @@ class RemoteSettings {
       interstitialEnabled: b(ads['interstitial'], true),
       rewardedEnabled: b(ads['rewarded'], true),
       nativeEnabled: b(ads['native'], true),
-      nativeEveryNItems: i(ads['nativeEvery'], 4, 3),
+      nativeEveryNItems: i(ads['nativeEvery'], 6, 3),
       nativeMaxPerList: i(ads['nativeMax'], 6, 1),
       dashNativeEveryNItems: i(ads['dashNativeEvery'], 3, 2),
       interstitialEveryNFileCloses:

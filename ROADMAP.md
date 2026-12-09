@@ -52,6 +52,8 @@ Fyleon is not only a viewer. It is **a complete file manager + file creator + co
 - [x] Session 33: BIG batch 3 (voice clean-up DSP, spatial detection, post-export ad), code written, to be compiled
 - [x] Session 35: BIG batch 4 (music mix, limiter + spatial, soft transitions, auto-save position, custom quality + mic choice, clean-up in Merge), code written, to be compiled
 - [x] Session 36: rest of the audio plan (Opus / FLAC, spectral denoise, de-click, LUFS, ducking, sleep after N songs, widget now playing, centre ad flag), code written, to be compiled. NOT done: MP3 output (licence), real crossfade (architecture)
+- [x] Session 37: CODE_STUDIO_PLAN.md, Features tab, Code Studio entry, large/video native ads, build version input - code written, to be compiled
+- [ ] Code Studio phases CS1-CS14: see CODE_STUDIO_PLAN.md
 - [ ] Music next phases (M0 capability contract, M2 engine, M3 equalizer, M4 editor, M5b recorder service, M6 enhancement, M7 spatial, M8 ads): see MUSIC_PLAN.md
 - [ ] Formats F3-F6: WASM runtime + W packs (SQLite, 7z/RAR, RAW, MOBI, legacy Office, DWG...)
 - [ ] Dash phase 2: Nearby Connections (Bluetooth + Wi-Fi Direct), encryption, resume

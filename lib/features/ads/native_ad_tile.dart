@@ -4,7 +4,8 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import 'ad_service.dart';
 
-/// A small native ad (clearly labelled "Ad" by AdMob) shown between files.
+/// A LARGE native ad (AdMob template "medium": picture or VIDEO area, clearly labelled "Ad" by AdMob) shown between files.
+/// Session 37: it was banner-sized (small template); now it can show a video ad. A video starts muted.
 /// It stays invisible until it is loaded, so it never leaves an empty gap.
 class NativeAdTile extends ConsumerStatefulWidget {
   const NativeAdTile({super.key});
@@ -34,7 +35,11 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile> with AutomaticKeepA
     final ad = NativeAd(
       adUnitId: ads.ids.native,
       request: const AdRequest(),
-      nativeTemplateStyle: NativeTemplateStyle(templateType: TemplateType.small),
+      nativeAdOptions: NativeAdOptions(
+        mediaAspectRatio: MediaAspectRatio.landscape,
+        videoOptions: VideoOptions(startMuted: true),
+      ),
+      nativeTemplateStyle: NativeTemplateStyle(templateType: TemplateType.medium),
       listener: NativeAdListener(
         onAdLoaded: (_) {
           if (mounted) setState(() => _loaded = true);
@@ -65,7 +70,7 @@ class _NativeAdTileState extends ConsumerState<NativeAdTile> with AutomaticKeepA
       child: ClipRRect(
         borderRadius: BorderRadius.circular(16),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 90, maxHeight: 130),
+          constraints: const BoxConstraints(minHeight: 300, maxHeight: 400),
           child: AdWidget(ad: ad),
         ),
       ),

@@ -12,6 +12,7 @@ import '../../../shared/widgets/floating_dock.dart';
 import '../../ads/banner_ad_widget.dart';
 import '../../gallery/gallery_screen.dart';
 import '../../gpscamera/gps_camera_screen.dart';
+import '../../hub/features_hub_screen.dart';
 import '../../music/music_library_screen.dart';
 import '../../recorder/recorder_screen.dart';
 import '../../video/video_library_screen.dart';
@@ -31,10 +32,11 @@ import 'sort_filter_widgets.dart';
 const _dockItems = [
   DockItem(Icons.folder_outlined, Icons.folder_rounded, 'Files'),
   DockItem(Icons.history_rounded, Icons.history_toggle_off_rounded, 'Recent'),
+  DockItem(Icons.dashboard_outlined, Icons.dashboard_rounded, 'Features'),
   DockItem(Icons.settings_outlined, Icons.settings_rounded, 'Settings'),
 ];
 
-/// Tabs: Files (file manager) - Recent (opened with Fyleon) - Settings.
+/// Tabs: Files (file manager) - Recent (opened with Fyleon) - Features (all features) - Settings.
 /// Phone: floating dock. Tablet / desktop / foldable: side navigation rail.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -160,6 +162,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
                 onAction: () => pickAndOpenFile(context, ref),
               ),
         const RecentView(),
+        const FeaturesHubScreen(),
         const SettingsScreen(),
       ],
     );
@@ -170,7 +173,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with WidgetsBindingObse
         if (!didPop) _onBack();
       },
       child: Scaffold(
-        appBar: tab == 2
+        appBar: tab == 3
             ? null
             : AppBar(
                 title: _searching

@@ -27,7 +27,7 @@ class ViewModeNotifier extends Notifier<ViewMode> {
 final viewModeProvider =
     NotifierProvider<ViewModeNotifier, ViewMode>(ViewModeNotifier.new);
 
-// ---------- which main tab is open (0 Files, 1 Recent, 2 Settings) ----------
+// ---------- which main tab is open (0 Files, 1 Recent, 2 Features, 3 Settings) ----------
 class HomeTabNotifier extends Notifier<int> {
   @override
   int build() => 0;
