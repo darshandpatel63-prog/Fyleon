@@ -8,7 +8,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/native/native_bridge.dart';
 import '../../core/utils/platform_utils.dart';
 import '../music/eq_logic.dart';
+import 'package:path/path.dart' as p;
+
 import '../music/music_logic.dart';
+import '../music/music_prefs.dart';
 
 /// One song of a queue (Session 25).
 class QueueSong {
@@ -219,16 +222,55 @@ class AudioEngine {
     });
   }
 
-  void sleepAfterThisSong() {
+  void sleepAfterThisSong() => sleepAfterSongs(1);
+
+  /// Stops the music when [songs] songs have finished (the one that plays now counts as the first).
+  void sleepAfterSongs(int songs) {
     cancelSleep();
-    final at = player.currentIndex;
-    sleepNote.value = 'Stops after this song';
+    var remaining = songs < 1 ? 1 : songs;
+    var last = player.currentIndex;
+    sleepNote.value = sleepAfterNote(remaining);
     _sleepIndexSub = player.currentIndexStream.listen((i) {
-      if (i != at) {
+      if (i == last) return;
+      last = i;
+      remaining--;
+      if (remaining <= 0) {
         player.pause();
         cancelSleep();
+      } else {
+        sleepNote.value = sleepAfterNote(remaining);
       }
     });
+  }
+
+  // ------------------------------------------------------------------ Music widget: "now playing" (Session 36)
+  StreamSubscription<PlayerState>? _widgetStateSub;
+  StreamSubscription<int?>? _widgetIndexSub;
+  Timer? _widgetDebounce;
+  String? _widgetSent;
+
+  /// Tells the Music home-screen widget what is playing (song title while playing, its normal text otherwise).
+  void enableWidgetUpdates() {
+    if (!isAndroid || _widgetStateSub != null) return;
+    void schedule() {
+      _widgetDebounce?.cancel();
+      _widgetDebounce = Timer(const Duration(milliseconds: 800), () {
+        final i = player.currentIndex;
+        final playing = player.playing && player.processingState != ProcessingState.completed && player.processingState != ProcessingState.idle;
+        String? title;
+        if (i != null && i >= 0 && i < queuePaths.length) {
+          final path = queuePaths[i];
+          title = MusicMetaCache.instance.tagsNow(path)?.title ?? titleFromFileName(p.basename(path));
+        }
+        final text = widgetNowPlayingText(playing: playing, title: title);
+        if (text == _widgetSent) return;
+        _widgetSent = text;
+        NativeBridge.instance.widgetNowPlaying(text);
+      });
+    }
+
+    _widgetStateSub = player.playerStateStream.listen((_) => schedule());
+    _widgetIndexSub = player.currentIndexStream.listen((_) => schedule());
   }
 
   /// Session 28: plays only [start]..[end] of a file (preview in the audio editor). just_audio_background allows one player only,

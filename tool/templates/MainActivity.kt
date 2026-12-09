@@ -549,8 +549,9 @@ class MainActivity : AudioServiceActivity() {
                             (call.argument<Number>("gainDb") ?: 0).toDouble(),
                             call.argument<Map<String, Any?>>("fx"),
                             call.argument<Map<String, Any?>>("bed"),
+                            call.argument<Number>("lufs")?.toDouble(),
                             { pct -> runOnUiThread { channel?.invokeMethod("editProgress", pct) } },
-                            { ok, err -> runOnUiThread { result.success(hashMapOf<String, Any?>("ok" to ok, "error" to err)) } },
+                            { ok, err -> runOnUiThread { result.success(hashMapOf<String, Any?>("ok" to ok, "error" to err, "info" to AudioEditor.lastInfo)) } },
                         )
                     }
                 }
@@ -566,6 +567,23 @@ class MainActivity : AudioServiceActivity() {
                         )
                     } catch (e: Throwable) {
                         result.success(hashMapOf<String, Any>("spatial" to false, "limiter" to false))
+                    }
+                }
+                // Session 36: Music widget shows the song that plays now (empty title = normal text)
+                "widgetNowPlaying" -> {
+                    try {
+                        MusicWidget.setNowPlaying(this, call.argument<String>("title") ?: "")
+                        result.success(true)
+                    } catch (e: Throwable) {
+                        result.success(false)
+                    }
+                }
+                // Session 36: which output formats this phone can really write
+                "exportFormats" -> {
+                    try {
+                        result.success(AudioEditor.availableFormats())
+                    } catch (e: Throwable) {
+                        result.success(listOf("m4a", "wav"))
                     }
                 }
                 "audioPeaksCancel" -> {

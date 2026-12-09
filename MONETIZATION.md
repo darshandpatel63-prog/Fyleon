@@ -76,3 +76,5 @@ The workflow refuses to build a release when a real id is missing in the config 
 - Session 31: Merge result screen = one large native ad + banner (same rule as the editor); no ad while saving; Playlists, Lyrics and the Tools menu have no extra ad slots.
 
 - Session 33: post-export interstitial: editor + merge result screens, only when the owner leaves a result screen (Close), every 2nd saved result, 10 minute cooldown (`ads.editorInterstitial`, `ads.editorInterstitialEvery`, `ads.editorInterstitialCooldown`); never while saving or before the file exists.
+
+- Session 36: optional large native ad in the CENTRE tile of the music player (`ads.musicCenterNative`, OFF by default): it replaces the cover only while an ad is loaded, sits in the scrolling middle part, never near the controls, and counts as one of the at most two large native ads on that screen.

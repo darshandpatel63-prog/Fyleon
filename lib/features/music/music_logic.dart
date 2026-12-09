@@ -446,3 +446,13 @@ double fadeBetweenVolume(Duration pos, Duration dur, Duration fade) {
 
 /// "Off" / "3 s"
 String fadeSecondsLabel(int s) => s <= 0 ? 'Off' : '$s s';
+
+
+/// Note shown while a "stop after N songs" sleep timer runs.
+String sleepAfterNote(int remaining) => remaining <= 1 ? 'Stops after this song' : 'Stops after $remaining songs';
+
+/// The text of the Now playing line on the Music widget: the song title while playing, otherwise null (the widget shows its normal text).
+String? widgetNowPlayingText({required bool playing, required String? title}) {
+  final t = title?.trim();
+  return playing && t != null && t.isNotEmpty ? (t.length > 40 ? '${t.substring(0, 39)}...' : t) : null;
+}

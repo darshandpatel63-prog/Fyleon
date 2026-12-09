@@ -19,6 +19,9 @@ abstract class FyleonShortcutWidget : AppWidgetProvider() {
     abstract val titleRes: Int
     abstract val subtitleRes: Int
 
+    /** The small line under the name; the Music widget shows the song that plays now. */
+    open fun subtitleText(context: Context): String = context.getString(subtitleRes)
+
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         for (id in appWidgetIds) manager.updateAppWidget(id, build(context, manager, id))
     }
@@ -40,7 +43,7 @@ abstract class FyleonShortcutWidget : AppWidgetProvider() {
         views.setImageViewResource(R.id.fyleon_widget_icon, iconRes)
         if (wide) {
             views.setTextViewText(R.id.fyleon_widget_title, context.getString(titleRes))
-            views.setTextViewText(R.id.fyleon_widget_subtitle, context.getString(subtitleRes))
+            views.setTextViewText(R.id.fyleon_widget_subtitle, subtitleText(context))
         }
         val open = Intent(context, MainActivity::class.java)
         open.action = openAction
@@ -71,6 +74,24 @@ class GalleryWidget : FyleonShortcutWidget() {
 }
 
 class MusicWidget : FyleonShortcutWidget() {
+    companion object {
+        private const val PREFS = "fyleon_widget"
+
+        /** Called from MainActivity when the song changes: stores the title (empty = nothing playing) and redraws the widget. */
+        fun setNowPlaying(context: Context, title: String) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("now", title).apply()
+            val mgr = AppWidgetManager.getInstance(context)
+            val ids = mgr.getAppWidgetIds(android.content.ComponentName(context, MusicWidget::class.java))
+            if (ids.isNotEmpty()) MusicWidget().onUpdate(context, mgr, ids)
+        }
+    }
+
+    override fun subtitleText(context: Context): String {
+        val now = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("now", "") ?: ""
+        return if (now.isNotEmpty()) now else context.getString(subtitleRes)
+    }
+
+
     override val openAction = FYLEON_ACTION_MUSIC
     override val requestCode = 7023
     override val iconRes = R.drawable.ic_widget_music

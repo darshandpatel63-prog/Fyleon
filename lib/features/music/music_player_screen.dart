@@ -95,6 +95,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
       _speed = _p.speed;
       unawaited(AudioEngine.instance.applyEq(ref.read(eqProvider)));
       AudioEngine.instance.setFadeSeconds(ref.read(fadeBetweenProvider));
+      AudioEngine.instance.enableWidgetUpdates();
       AudioEngine.instance.enableAutoSave(ref.read(sharedPrefsProvider));
       if (widget.shuffle) unawaited(_p.setShuffleModeEnabled(true));
       _posSub = _p.positionStream.listen((pos) {
@@ -413,6 +414,12 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
                   _showSpeedPitch();
                 case 9:
                   _showFadeBetween();
+                case 10:
+                  AudioEngine.instance.sleepAfterSongs(2);
+                case 11:
+                  AudioEngine.instance.sleepAfterSongs(3);
+                case 12:
+                  AudioEngine.instance.sleepAfterSongs(5);
                 case 8:
                   setState(() => _skipSilence = !_skipSilence);
                   _p.setSkipSilenceEnabled(_skipSilence);
@@ -427,6 +434,9 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
               const PopupMenuItem(value: 1, child: Text('Stop in 30 min')),
               const PopupMenuItem(value: 2, child: Text('Stop in 60 min')),
               const PopupMenuItem(value: 3, child: Text('Stop after this song')),
+              const PopupMenuItem(value: 10, child: Text('Stop after 2 songs')),
+              const PopupMenuItem(value: 11, child: Text('Stop after 3 songs')),
+              const PopupMenuItem(value: 12, child: Text('Stop after 5 songs')),
               if (AudioEngine.instance.sleepNote.value != null) const PopupMenuItem(value: 4, child: Text('Turn sleep timer off')),
               const PopupMenuDivider(),
               const PopupMenuItem(value: 7, child: Text('Speed and pitch...')),
@@ -442,7 +452,8 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
               ? const Center(child: CircularProgressIndicator())
               : LayoutBuilder(
                   builder: (context, c) {
-                    final slots = playerNativeSlots(height: c.maxHeight, configuredMax: remote.musicNativeSlots);
+                    // the optional centre ad counts as one of the (at most two) large native ads
+                    final slots = (playerNativeSlots(height: c.maxHeight, configuredMax: remote.musicNativeSlots) - (remote.musicCenterNativeEnabled ? 1 : 0)).clamp(0, 2);
                     return Column(
                       children: [
                         Expanded(
@@ -451,7 +462,7 @@ class _MusicPlayerScreenState extends ConsumerState<MusicPlayerScreen> with Widg
                               children: [
                                 if (slots >= 1) const NativeMediaAd(key: ValueKey('music-native-top')),
                                 const SizedBox(height: 10),
-                                _ArtTile(path: _item.path, tags: _tags),
+                                remote.musicCenterNativeEnabled ? _CenterAdOrArt(path: _item.path, tags: _tags) : _ArtTile(path: _item.path, tags: _tags),
                                 ValueListenableBuilder<String?>(
                                   valueListenable: AudioEngine.instance.sleepNote,
                                   builder: (context, note, _) => _SongInfo(item: _item, tags: _tags, note: note, scheme: scheme),
@@ -704,6 +715,39 @@ class _SongInfo extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+
+/// Optional (remote switch `ads.musicCenterNative`, OFF by default): a large native ad takes the place of the cover while it is
+/// loaded; the cover is back as soon as there is no ad. It sits in the scrolling middle part, never near the controls.
+class _CenterAdOrArt extends StatefulWidget {
+  const _CenterAdOrArt({required this.path, required this.tags});
+
+  final String path;
+  final AudioTags? tags;
+
+  @override
+  State<_CenterAdOrArt> createState() => _CenterAdOrArtState();
+}
+
+class _CenterAdOrArtState extends State<_CenterAdOrArt> {
+  bool _adLoaded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (!_adLoaded) _ArtTile(path: widget.path, tags: widget.tags),
+        NativeMediaAd(
+          key: const ValueKey('music-center-native'),
+          onLoadedChanged: (v) {
+            if (mounted && v != _adLoaded) setState(() => _adLoaded = v);
+          },
+        ),
+      ],
     );
   }
 }

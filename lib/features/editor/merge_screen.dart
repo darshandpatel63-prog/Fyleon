@@ -24,6 +24,7 @@ import '../music/music_prefs.dart';
 import '../viewer/audio_engine.dart';
 import 'edit_logic.dart';
 import 'export_ads.dart';
+import 'export_options.dart';
 
 /// Session 31: merge songs into ONE file. Order by drag, optional silence between songs, fade in / out and volume over the whole
 /// result, M4A or WAV. Songs with different sample rates or channel counts are converted to the first song's format automatically.
@@ -47,6 +48,9 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
   double _gainDb = 0;
   ExportFormat _format = ExportFormat.m4a;
   EnhanceSettings _fx = const EnhanceSettings();
+  String _loud = 'off';
+  List<ExportFormat> _formats = baseExportFormats;
+  String? _resultInfo;
   int _bitrate = 128000;
   bool _saving = false;
   int _progress = 0;
@@ -59,6 +63,9 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
   void initState() {
     super.initState();
     _load();
+    NativeBridge.instance.exportFormats().then((names) {
+      if (mounted) setState(() => _formats = offeredFormats(names));
+    });
   }
 
   Future<void> _load() async {
@@ -160,6 +167,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
       fadeOutMs: _fadeOutMs,
       gainDb: _gainDb,
       fx: _fx.toMap(),
+      lufs: loudnessChoiceById(_loud).lufs,
     );
     _progSub?.cancel();
     if (!mounted) return;
@@ -174,6 +182,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
       ref.read(exportAdsProvider).onSaved();
       setState(() {
         _saving = false;
+        _resultInfo = r.info;
         _saved = (path: out, size: size);
       });
     } else {
@@ -294,29 +303,23 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
             for (final hz in humChoices) ChoiceChip(label: Text(humLabel(hz)), selected: _fx.humHz == hz, onSelected: can ? (_) => setState(() => _fx = _fx.copyWith(humHz: hz)) : null),
           ],
         ),
+        const SizedBox(height: 8),
+        DenoiseOptions(settings: _fx, enabled: can, onChanged: (v) => setState(() => _fx = v)),
         Text('Meant for speech (lectures, recordings). Leave it Off for music.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
         const Divider(height: 28),
-        Text('Format', style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final f in ExportFormat.values) ChoiceChip(label: Text(f.shortLabel), selected: _format == f, onSelected: can ? (_) => setState(() => _format = f) : null),
-          ],
-        ),
-        if (_format == ExportFormat.m4a) ...[
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final b in exportBitrates) ChoiceChip(label: Text(bitrateChoiceLabel(b)), selected: _bitrate == b, onSelected: can ? (_) => setState(() => _bitrate = b) : null),
-            ],
-          ),
-        ],
-        const SizedBox(height: 4),
-        Text(
-          'New file: ${_format.shortLabel}, about ${formatSize(estimateFormatBytes(_format, plan.totalMs, _bitrate))}. Songs with a different sample rate or mono / stereo are converted to the format of the first song. The originals are never changed.',
-          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+        LoudnessOptions(id: _loud, enabled: can, onChanged: (v) => setState(() => _loud = v)),
+        const Divider(height: 28),
+        FormatOptions(
+          formats: _formats,
+          format: _format,
+          bitrate: _bitrate,
+          lengthMs: plan.totalMs,
+          enabled: can,
+          onFormat: (f) => setState(() {
+            _format = f;
+            if (f.usesBitrate && !bitratesFor(f).contains(_bitrate)) _bitrate = defaultBitrateFor(f);
+          }),
+          onBitrate: (b) => setState(() => _bitrate = b),
         ),
         if (_error != null) ...[
           const SizedBox(height: 12),
@@ -373,6 +376,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
         const SizedBox(height: 6),
         Text(p.basename(f.path), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w600)),
         Text('${formatSize(f.size)} · ${_order.length} songs', textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+        if (_resultInfo != null) Text(_resultInfo!, textAlign: TextAlign.center, style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600)),
         Text(p.dirname(f.path), textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
         const SizedBox(height: 14),
         Row(

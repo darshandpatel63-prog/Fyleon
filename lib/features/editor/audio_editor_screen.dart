@@ -27,6 +27,7 @@ import '../music/music_prefs.dart';
 import '../viewer/audio_engine.dart';
 import 'edit_logic.dart';
 import 'export_ads.dart';
+import 'export_options.dart';
 
 /// Session 28 (Music phase M4): audio editor. Trim (start / end on a waveform), fade in / out, volume change or normalise,
 /// preview of the selected part, save as a NEW .m4a (AAC) file next to the original. The original is never changed.
@@ -68,6 +69,9 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
   _Mode _mode = _Mode.keep;
   ExportFormat _format = ExportFormat.m4a;
   EnhanceSettings _fx = const EnhanceSettings();
+  String _loud = 'off';
+  List<ExportFormat> _formats = baseExportFormats;
+  String? _resultInfo;
   BedMusic? _bed;
   bool _previewingFx = false;
   List<({String path, int size})> _saved = const [];
@@ -77,6 +81,9 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
   void initState() {
     super.initState();
     _load();
+    NativeBridge.instance.exportFormats().then((names) {
+      if (mounted) setState(() => _formats = offeredFormats(names));
+    });
   }
 
   Future<void> _load() async {
@@ -346,6 +353,7 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
     });
     final done = <({String path, int size})>[];
     String? failure;
+    String? info;
     for (; index < jobs.length; index++) {
       final job = jobs[index];
       final out = p.join(dir.path, job.name);
@@ -360,7 +368,9 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
         gainDb: plan.gainDb,
         fx: _fx.toMap(),
         bed: _bed?.toMap(),
+        lufs: loudnessChoiceById(_loud).lufs,
       );
+      if (r.info != null) info = r.info;
       if (r.ok && File(out).existsSync()) {
         done.add((path: out, size: File(out).lengthSync()));
         try {
@@ -381,6 +391,7 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
       if (failure == null) {
         _saved = done;
         _savedPlan = plan;
+        _resultInfo = info;
         ref.read(exportAdsProvider).onSaved();
       } else if (failure == 'cancelled') {
         _note = done.isEmpty ? 'Saving was cancelled. Nothing was written.' : 'Saving was cancelled. ${done.length} file(s) were already saved.';
@@ -565,6 +576,8 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
           ],
         ),
         const SizedBox(height: 8),
+        DenoiseOptions(settings: _fx, enabled: canEdit, onChanged: (v) => setState(() => _fx = v)),
+        const SizedBox(height: 4),
         Align(
           alignment: Alignment.centerLeft,
           child: OutlinedButton.icon(
@@ -601,34 +614,30 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
             value: _bed!.gainDb.clamp(minBedGainDb, maxBedGainDb).toDouble(),
             onChanged: canEdit ? (v) => setState(() => _bed = _bed!.withGain(v)) : null,
           ),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            dense: true,
+            title: const Text('Lower the music while the voice speaks'),
+            subtitle: const Text('Ducking: about 12 dB quieter during speech, back up in the pauses'),
+            value: _bed!.duck,
+            onChanged: canEdit ? (v) => setState(() => _bed = _bed!.withDuck(v)) : null,
+          ),
         ],
         Text('The music is not touched by the voice clean-up. Use a song you are allowed to use. At most the first 10 minutes of it are used, then it starts again.', style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12)),
         const Divider(height: 28),
-        Text('Format', style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final f in ExportFormat.values) ChoiceChip(label: Text(f.shortLabel), selected: _format == f, onSelected: canEdit ? (_) => setState(() => _format = f) : null),
-          ],
-        ),
-        if (_format == ExportFormat.m4a) ...[
-          const SizedBox(height: 10),
-          Text('Quality', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final b in exportBitrates) ChoiceChip(label: Text(bitrateChoiceLabel(b)), selected: _bitrate == b, onSelected: canEdit ? (_) => setState(() => _bitrate = b) : null),
-            ],
-          ),
-        ],
-        const SizedBox(height: 4),
-        Text(
-          _format == ExportFormat.wav
-              ? 'New file: WAV, about ${formatSize(estimateFormatBytes(_format, _resultMs(), _bitrate))} (uncompressed, no quality loss, large). The original file is never changed.'
-              : 'New file: M4A (AAC), about ${formatSize(estimateFormatBytes(_format, _resultMs(), _bitrate))}. The original file is never changed. Saving re-encodes the audio, so a very small quality loss is normal.',
-          style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+        LoudnessOptions(id: _loud, enabled: canEdit, onChanged: (v) => setState(() => _loud = v)),
+        const Divider(height: 28),
+        FormatOptions(
+          formats: _formats,
+          format: _format,
+          bitrate: _bitrate,
+          lengthMs: _resultMs(),
+          enabled: canEdit,
+          onFormat: (f) => setState(() {
+            _format = f;
+            if (f.usesBitrate && !bitratesFor(f).contains(_bitrate)) _bitrate = defaultBitrateFor(f);
+          }),
+          onBitrate: (b) => setState(() => _bitrate = b),
         ),
         if (_error != null) ...[
           const SizedBox(height: 12),
@@ -684,6 +693,7 @@ class _AudioEditorScreenState extends ConsumerState<AudioEditorScreen> {
         Text(_saved.length == 1 ? 'Saved' : 'Saved ${_saved.length} files', textAlign: TextAlign.center, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
         const SizedBox(height: 4),
         Text([_savedPlan?.describe() ?? '', if (!_fx.isOff) _fx.describe(), if (_bed != null) 'with background music'].where((e) => e.isNotEmpty).join(' · '), textAlign: TextAlign.center, style: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12.5)),
+        if (_resultInfo != null) Padding(padding: const EdgeInsets.only(top: 4), child: Text(_resultInfo!, textAlign: TextAlign.center, style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600))),
         const SizedBox(height: 10),
         for (final f in _saved)
           Card(

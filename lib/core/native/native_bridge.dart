@@ -694,7 +694,7 @@ class NativeBridge {
 
   /// Session 31: joins [segments] (a list of {path, startMs, endMs}) with optional silence between them, applies fades and gain
   /// over the whole result and writes [format] 'm4a' or 'wav' to [output]. Progress on [onEditProgress].
-  Future<({bool ok, String? error})> audioExportSegments({
+  Future<({bool ok, String? error, String? info})> audioExportSegments({
     required List<Map<String, Object>> segments,
     required String output,
     String format = 'm4a',
@@ -705,12 +705,14 @@ class NativeBridge {
     double gainDb = 0,
     Map<String, Object>? fx,
     Map<String, Object>? bed,
+    double? lufs,
   }) async {
-    if (!isAndroid) return (ok: false, error: 'Only on Android');
+    if (!isAndroid) return (ok: false, error: 'Only on Android', info: null);
     try {
       final r = await _channel.invokeMethod<Map<Object?, Object?>>('audioExportSegments', {
         if (fx != null && fx.isNotEmpty) 'fx': fx,
         if (bed != null) 'bed': bed,
+        if (lufs != null) 'lufs': lufs,
         'segments': segments,
         'output': output,
         'format': format,
@@ -720,13 +722,27 @@ class NativeBridge {
         'fadeOutMs': fadeOutMs,
         'gainDb': gainDb,
       });
-      return (ok: r?['ok'] == true, error: r?['error'] as String?);
+      return (ok: r?['ok'] == true, error: r?['error'] as String?, info: r?['info'] as String?);
     } catch (e) {
-      return (ok: false, error: '$e');
+      return (ok: false, error: '$e', info: null);
     }
   }
 
   Future<bool> cancelAudioExport() => _bool('audioExportCancel');
+
+  /// Session 36: shows [title] on the Music widget (the song that plays now); null = back to the widget's normal text.
+  Future<bool> widgetNowPlaying(String? title) => _bool('widgetNowPlaying', {'title': title ?? ''});
+
+  /// Session 36: the output formats this phone can really write ("m4a", "wav" always; "flac", "opus" when the phone has the encoder).
+  Future<List<String>> exportFormats() async {
+    if (!isAndroid) return const ['m4a', 'wav'];
+    try {
+      final r = await _channel.invokeMethod<List<Object?>>('exportFormats');
+      return [for (final v in r ?? const []) if (v is String) v];
+    } catch (_) {
+      return const ['m4a', 'wav'];
+    }
+  }
 
   /// Session 35: switches the Virtualizer ("spatial sound", 0-100 %) and the limiter on the player's audio session.
   /// Returns what really works on this phone (an effect the phone refuses is reported as false).

@@ -38,6 +38,7 @@ class RemoteSettings {
     this.editorInterstitialEnabled = true,
     this.editorInterstitialEvery = 2,
     this.editorInterstitialCooldownSeconds = 600,
+    this.musicCenterNativeEnabled = false,
   });
 
   final bool bannerEnabled;
@@ -103,6 +104,9 @@ class RemoteSettings {
   final int editorInterstitialEvery;
   final int editorInterstitialCooldownSeconds;
 
+  /// Session 36: a large native ad in the centre tile of the music player (OFF by default; it replaces the cover while loaded).
+  final bool musicCenterNativeEnabled;
+
   factory RemoteSettings.fromJson(Map<String, dynamic> j) {
     final ads = (j['ads'] as Map?)?.cast<String, dynamic>() ?? {};
     final themes = (j['themes'] as Map?)?.cast<String, dynamic>() ?? {};
@@ -139,6 +143,7 @@ class RemoteSettings {
       editorInterstitialEnabled: b(ads['editorInterstitial'], true),
       editorInterstitialEvery: i(ads['editorInterstitialEvery'], 2, 1),
       editorInterstitialCooldownSeconds: i(ads['editorInterstitialCooldown'], 600, 120),
+      musicCenterNativeEnabled: b(ads['musicCenterNative'], false),
       gpsTileUrl: gps['tileUrl'] is String && (gps['tileUrl'] as String).startsWith('https://') ? gps['tileUrl'] as String : '',
     );
   }
@@ -169,6 +174,7 @@ class RemoteSettings {
           'editorInterstitial': editorInterstitialEnabled,
           'editorInterstitialEvery': editorInterstitialEvery,
           'editorInterstitialCooldown': editorInterstitialCooldownSeconds,
+          'musicCenterNative': musicCenterNativeEnabled,
         },
         'gps': {'map': gpsMapEnabled, 'weather': gpsWeatherEnabled, 'tileUrl': gpsTileUrl},
         'themes': {'premiumUnlockHours': premiumThemeUnlockHours},

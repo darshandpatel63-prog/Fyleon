@@ -60,10 +60,17 @@ Widgets: Files > Home widgets > Add (or long-press home screen > Widgets > Fyleo
 - **Position saved while the screen is closed** (engine auto-save every 5 s) so "Continue" is right.
 - **Recorder**: Custom quality (format, sample rate, mono / stereo, bit rate, advice when the choice is wasteful), microphone choice (built-in / headset / USB, refresh button).
 - **Merge**: voice clean-up for the whole merged file.
-## What is still open in the music plan (after session 35)
-1. MP3 / FLAC / Opus output (MP3 needs a licence-checked encoder; Opus / FLAC possible with MediaCodec but need container writing).
-2. Real crossfade (two overlapping songs) - needs a second player or a native engine; just_audio_background allows one player.
-3. Video player: equalizer panel (video uses its own Media3 `FxChain`; the settings model can be shared).
-4. Voice clean-up v2: spectral noise reduction, de-click, loudness (LUFS) normalise, ML model (licence check).
-5. M8: native ad in the centre tile of the player (optional, policy-sensitive).
-6. Ideas: widget "now playing", per-song lyrics inside tags, sleep timer "after N songs", mixing two music tracks with ducking.
+## Session 36: the rest of the audio plan (everything that can be done without a big architecture change)
+- **Output formats**: M4A (AAC), **Opus** (Ogg, Android 10+), **FLAC** (lossless), WAV. Only formats the phone can really write are offered (`exportFormats` asks the codec list); Opus is always resampled to 48 kHz; FLAC uses the phone's own FLAC encoder (header + frames written by Fyleon).
+- **Voice clean-up v2**: **spectral noise reduction** (Light / Medium / Strong; FFT, minimum-statistics noise estimate; measured 5.6 / 9.8 / 16.3 dB less noise in silent parts, speech changes under 2 dB, in a Python prototype of exactly this algorithm; the FFT was checked against numpy), **click removal**, plus the earlier filters / gate / speech boost / compressor / limiter. Works in the editor and in Merge.
+- **Loudness target** (-16 podcast, -14 streaming, -23 broadcast LUFS): the whole job runs twice (pass 1 only measures with a BS.1770 K-weighted meter, pass 2 writes with the gain that reaches the target, never louder than the loudest peak allows). The result screen shows "Loudness -21.3 -> -16.0 LUFS".
+- **Music ducking**: the background music gets 12 dB quieter while the voice speaks and comes back in the pauses.
+- **Sleep timer after 2 / 3 / 5 songs**.
+- **Music widget shows the song that plays now** (wide widget, small line under "Music").
+- **Optional centre-tile ad** in the player (remote `ads.musicCenterNative`, OFF by default; it counts as one of the at most two large native ads).
+- Correction: the **video player already has an equalizer** (Sound & picture > Equalizer, with bass, surround, boost), so nothing was missing there.
+
+## What is NOT done and why (honest)
+1. **MP3 output**: Android has no MP3 encoder and the usual free encoder (LAME) is LGPL native code: it needs a licence decision and a native build. M4A (plays everywhere), Opus and FLAC cover the same needs. Say the word if MP3 is a must and a licence-checked library should be added.
+2. **Real crossfade (two songs overlapping)**: the music player uses one `just_audio` player because `just_audio_background` (lock screen, notification, headphone buttons) allows only one. A real crossfade needs our own Media3 playback service replacing it: a big rewrite with risk for background playback. The soft fade between songs (More > Fade between songs) is the safe version.
+3. **ML noise removal** (neural models): needs a model licence and a native runtime; the spectral reduction above is the offline classic version.

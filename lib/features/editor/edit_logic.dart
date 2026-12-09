@@ -120,15 +120,49 @@ class AudioSegment {
   Map<String, Object> toMap() => {'path': path, 'startMs': startMs, 'endMs': endMs};
 }
 
-enum ExportFormat { m4a, wav }
+enum ExportFormat { m4a, opus, flac, wav }
 
 extension ExportFormatInfo on ExportFormat {
-  String get ext => this == ExportFormat.wav ? 'wav' : 'm4a';
+  String get ext => switch (this) { ExportFormat.m4a => 'm4a', ExportFormat.opus => 'opus', ExportFormat.flac => 'flac', ExportFormat.wav => 'wav' };
 
-  String get label => this == ExportFormat.wav ? 'WAV (large, no quality loss)' : 'M4A (AAC, small)';
+  String get label => switch (this) {
+        ExportFormat.m4a => 'M4A (AAC, small, plays everywhere)',
+        ExportFormat.opus => 'Opus (very small, modern phones)',
+        ExportFormat.flac => 'FLAC (lossless, medium size)',
+        ExportFormat.wav => 'WAV (large, no quality loss)',
+      };
 
-  String get shortLabel => this == ExportFormat.wav ? 'WAV' : 'M4A';
+  String get shortLabel => switch (this) { ExportFormat.m4a => 'M4A', ExportFormat.opus => 'Opus', ExportFormat.flac => 'FLAC', ExportFormat.wav => 'WAV' };
+
+  /// m4a and opus are compressed with a bit rate the owner chooses; wav and flac are lossless.
+  bool get usesBitrate => this == ExportFormat.m4a || this == ExportFormat.opus;
 }
+
+/// The format named by the native side ("m4a", "opus", "flac", "wav"), or null.
+ExportFormat? exportFormatFromName(String? n) {
+  for (final f in ExportFormat.values) {
+    if (f.ext == n) return f;
+  }
+  return null;
+}
+
+/// Formats offered when the phone cannot tell (always possible): M4A and WAV.
+const baseExportFormats = <ExportFormat>[ExportFormat.m4a, ExportFormat.wav];
+
+/// The list the owner sees: the formats the phone reported, in the usual order; M4A and WAV are always there.
+List<ExportFormat> offeredFormats(Iterable<String> reported) {
+  final have = {for (final n in reported) if (exportFormatFromName(n) != null) exportFormatFromName(n)!};
+  return [for (final f in ExportFormat.values) if (f == ExportFormat.m4a || f == ExportFormat.wav || have.contains(f)) f];
+}
+
+/// Bit rates offered for a compressed format (empty for lossless formats).
+List<int> bitratesFor(ExportFormat f) => switch (f) {
+      ExportFormat.m4a => exportBitrates,
+      ExportFormat.opus => const [32000, 64000, 96000, 128000, 192000],
+      _ => const <int>[],
+    };
+
+int defaultBitrateFor(ExportFormat f) => f == ExportFormat.opus ? 96000 : 128000;
 
 /// What is left of a song when the part [cutStartMs, cutEndMs) is taken out: the piece before and the piece after,
 /// each only if it is at least half a second long. Empty list = nothing would be left.
@@ -214,8 +248,11 @@ class MergePlan {
 int estimateWavBytes(int lengthMs, {int sampleRate = 44100, int channels = 2}) => (lengthMs / 1000 * sampleRate * channels * 2).round();
 
 /// Size estimate for the chosen format.
-int estimateFormatBytes(ExportFormat f, int lengthMs, int bitrate, {int sampleRate = 44100, int channels = 2}) =>
-    f == ExportFormat.wav ? estimateWavBytes(lengthMs, sampleRate: sampleRate, channels: channels) : estimateBytes(lengthMs, bitrate);
+int estimateFormatBytes(ExportFormat f, int lengthMs, int bitrate, {int sampleRate = 44100, int channels = 2}) => switch (f) {
+      ExportFormat.wav => estimateWavBytes(lengthMs, sampleRate: sampleRate, channels: channels),
+      ExportFormat.flac => (estimateWavBytes(lengthMs, sampleRate: sampleRate, channels: channels) * 0.6).round(), // lossless: about 60 % of WAV
+      _ => estimateBytes(lengthMs, bitrate),
+    };
 
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -252,30 +289,91 @@ const humChoices = <int>[0, 50, 60];
 
 String humLabel(int hz) => hz == 0 ? 'No hum filter' : '$hz Hz hum';
 
+/// Spectral noise reduction strengths ([db] = the most the noise is turned down, [alpha] = how hard the estimated noise is subtracted).
+class DenoiseLevel {
+  const DenoiseLevel(this.id, this.label, this.db, this.alpha);
+
+  final String id;
+  final String label;
+  final double db;
+  final double alpha;
+}
+
+const denoiseLevels = <DenoiseLevel>[
+  DenoiseLevel('off', 'Off', 0, 0),
+  DenoiseLevel('light', 'Light', 8, 1.0),
+  DenoiseLevel('medium', 'Medium', 12, 1.6),
+  DenoiseLevel('strong', 'Strong', 18, 2.4),
+];
+
+DenoiseLevel denoiseLevelById(String? id) => denoiseLevels.firstWhere((d) => d.id == id, orElse: () => denoiseLevels.first);
+
 class EnhanceSettings {
-  const EnhanceSettings({this.presetId = 'off', this.humHz = 0});
+  const EnhanceSettings({this.presetId = 'off', this.humHz = 0, this.denoise = 'off', this.declick = false});
 
   final String presetId;
   final int humHz;
 
-  bool get isOff => presetId == 'off' && humHz == 0;
+  /// 'off', 'light', 'medium' or 'strong' (spectral noise reduction)
+  final String denoise;
 
-  EnhanceSettings copyWith({String? presetId, int? humHz}) => EnhanceSettings(presetId: presetId ?? this.presetId, humHz: humHz ?? this.humHz);
+  /// Remove single-sample clicks and pops.
+  final bool declick;
+
+  bool get isOff => presetId == 'off' && humHz == 0 && denoise == 'off' && !declick;
+
+  EnhanceSettings copyWith({String? presetId, int? humHz, String? denoise, bool? declick}) => EnhanceSettings(
+        presetId: presetId ?? this.presetId,
+        humHz: humHz ?? this.humHz,
+        denoise: denoise ?? this.denoise,
+        declick: declick ?? this.declick,
+      );
 
   /// What the native engine gets; null = nothing to do.
   Map<String, Object>? toMap() {
     if (isOff) return null;
-    return {...voiceFxPresetById(presetId).params, if (humHz > 0) 'humHz': humHz};
+    final dn = denoiseLevelById(denoise);
+    return {
+      ...voiceFxPresetById(presetId).params,
+      if (humHz > 0) 'humHz': humHz,
+      if (dn.db > 0) 'denoiseDb': dn.db,
+      if (dn.db > 0) 'denoiseAlpha': dn.alpha,
+      if (declick) 'declick': true,
+    };
   }
 
   String describe() {
     final parts = <String>[
       if (presetId != 'off') voiceFxPresetById(presetId).label,
       if (humHz > 0) '$humHz Hz hum removed',
+      if (denoise != 'off') 'noise reduction (${denoiseLevelById(denoise).label.toLowerCase()})',
+      if (declick) 'clicks removed',
     ];
     return parts.join(' + ');
   }
 }
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Session 36: loudness target
+
+/// A loudness target in LUFS (ITU-R BS.1770); [lufs] null = leave the volume as it is.
+class LoudnessChoice {
+  const LoudnessChoice(this.id, this.label, this.hint, this.lufs);
+
+  final String id;
+  final String label;
+  final String hint;
+  final double? lufs;
+}
+
+const loudnessChoices = <LoudnessChoice>[
+  LoudnessChoice('off', 'Off', 'Volume stays as it is (only the volume slider above)', null),
+  LoudnessChoice('podcast', '-16 LUFS', 'Speech, podcasts, lectures', -16),
+  LoudnessChoice('streaming', '-14 LUFS', 'Music for streaming services', -14),
+  LoudnessChoice('broadcast', '-23 LUFS', 'Broadcast / TV standard (quiet and safe)', -23),
+];
+
+LoudnessChoice loudnessChoiceById(String? id) => loudnessChoices.firstWhere((c) => c.id == id, orElse: () => loudnessChoices.first);
 
 /// Post-export full-screen ad: shown when the owner leaves a result screen, on every [every]-th saved result. Never while saving.
 bool exportInterstitialDue({required bool enabled, required int saved, required int every}) => enabled && every > 0 && saved > 0 && saved % every == 0;
@@ -287,14 +385,21 @@ const defaultBedGainDb = -18.0;
 const minBedGainDb = -40.0;
 const maxBedGainDb = -6.0;
 
+/// How much the music is turned down while the voice speaks (ducking).
+const duckAmountDb = -12.0;
+
 /// A song that plays quietly under the edited audio (it repeats until the audio ends). Not changed by clean-up or voice filters.
+/// With [duck] the music gets about 12 dB quieter while the voice speaks and comes back in the pauses.
 class BedMusic {
-  const BedMusic(this.path, {this.gainDb = defaultBedGainDb});
+  const BedMusic(this.path, {this.gainDb = defaultBedGainDb, this.duck = false});
 
   final String path;
   final double gainDb;
+  final bool duck;
 
-  BedMusic withGain(double db) => BedMusic(path, gainDb: db.clamp(minBedGainDb, maxBedGainDb).toDouble());
+  BedMusic withGain(double db) => BedMusic(path, gainDb: db.clamp(minBedGainDb, maxBedGainDb).toDouble(), duck: duck);
+
+  BedMusic withDuck(bool on) => BedMusic(path, gainDb: gainDb, duck: on);
 
   /// A message for the owner when this cannot be used, null when it is fine.
   String? validate({String? mainPath}) {
@@ -304,7 +409,7 @@ class BedMusic {
     return null;
   }
 
-  Map<String, Object> toMap() => {'path': path, 'gainDb': gainDb};
+  Map<String, Object> toMap() => {'path': path, 'gainDb': gainDb, if (duck) 'duckDb': duckAmountDb};
 
   /// "-18 dB" style label (the quieter, the lower).
   String gainLabel() => '${gainDb.round()} dB';
