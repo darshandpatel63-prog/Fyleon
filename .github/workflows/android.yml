@@ -14,6 +14,10 @@ on:
           - release
           - debug
         default: release
+      app_version:
+        description: 'App version (x.y.z, example 0.8.1). The box shows the version used last time. Keep it = same version. Change it = new version (saved in pubspec.yaml for the next run).'
+        type: string
+        default: '0.8.0'
       draft_release:
         description: 'Keep the GitHub release as a DRAFT (only you see it). Untick = published release. The APK always goes to a release (no Actions artifacts any more).'
         type: boolean
@@ -126,6 +130,34 @@ jobs:
           fi
           echo "Ads mode: $ADS (variant: $VARIANT)"
 
+      # Version chosen in the run form. Written into pubspec.yaml BEFORE the build; saved to the branch after a successful build.
+      - name: Set the app version
+        id: setver
+        env:
+          IN_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.app_version || '' }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          want = os.environ.get('IN_VERSION', '').strip()
+          text = open('pubspec.yaml').read()
+          m = re.search(r'^version:\s*([0-9]+\.[0-9]+\.[0-9]+)(\+\S+)?\s*$', text, re.M)
+          cur = m.group(1) if m else ''
+          def key(v): return tuple(int(x) for x in v.split('.'))
+          final = cur
+          if want:
+              if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+', want):
+                  print('::error::App version must look like 0.8.1 (three numbers with dots). You typed: ' + want); raise SystemExit(1)
+              if cur and key(want) < key(cur):
+                  print('::warning::The form shows %s but pubspec.yaml already has the newer %s. Keeping %s (the form default was old).' % (want, cur, cur))
+              else:
+                  final = want
+          if final != cur:
+              text = re.sub(r'^version:.*$', 'version: %s+1' % final, text, count=1, flags=re.M)
+              open('pubspec.yaml', 'w').write(text)
+          print('App version for this build:', final, '(was %s)' % cur)
+          open(os.environ['GITHUB_OUTPUT'], 'a').write('changed=%s\nfinal=%s\n' % ('true' if final != cur else 'false', final))
+          PY
+
       - name: Analyze
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
         continue-on-error: true
@@ -225,3 +257,34 @@ jobs:
           files: dist/*
           generate_release_notes: true
           fail_on_unmatched_files: true
+
+      # After a successful build: save the version, and (only if the repository secret PUSH_TOKEN exists) put it into the
+      # default of the "App version" box of this workflow, so the next run form shows the last version.
+      - name: Save the version for the next run
+        if: github.ref_type == 'branch' && github.event_name == 'workflow_dispatch'
+        continue-on-error: true
+        env:
+          PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+          FINAL: ${{ steps.setver.outputs.final }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          v = os.environ['FINAL']
+          p = '.github/workflows/android.yml'
+          t = open(p).read()
+          t2 = re.sub(r"(app_version:.*?default: ')[0-9]+\.[0-9]+\.[0-9]+(')", lambda m: m.group(1) + v + m.group(2), t, count=1, flags=re.S)
+          if os.environ.get('PUSH_TOKEN') and t2 != t:
+              open(p, 'w').write(t2)
+          PY
+          git config user.name "fyleon-bot"
+          git config user.email "fyleon-bot@users.noreply.github.com"
+          git add pubspec.yaml
+          [ -n "$PUSH_TOKEN" ] && git add .github/workflows/android.yml || echo "No PUSH_TOKEN: the form default is not updated (pubspec.yaml still keeps the version)."
+          if git diff --cached --quiet; then echo "Version unchanged."; exit 0; fi
+          git commit -m "chore: app version $FINAL [skip ci]"
+          URL="https://github.com/${{ github.repository }}.git"
+          [ -n "$PUSH_TOKEN" ] && URL="https://x-access-token:${PUSH_TOKEN}@github.com/${{ github.repository }}.git"
+          for i in 1 2 3; do
+            git pull --rebase -X theirs "$URL" "${{ github.ref_name }}" && git push "$URL" "HEAD:${{ github.ref_name }}" && break
+            echo "push failed, retry $i"; sleep 4
+          done
