@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_highlight/themes/atom-one-dark.dart';
 import 'package:flutter_highlight/themes/github.dart';
 import 'package:path/path.dart' as p;
@@ -15,6 +16,7 @@ import '../files/data/file_ops.dart';
 import '../files/domain/file_item.dart';
 import '../files/domain/file_kind.dart';
 import '../preview/preview_screen.dart';
+import 'caret_tools.dart';
 import 'code_tools.dart';
 import 'highlighting_controller.dart';
 import 'history_sheet.dart';
@@ -23,6 +25,9 @@ import 'local_history.dart';
 /// Code / text editor with: syntax colors, line numbers, undo/redo, save, find & replace,
 /// comment toggle, indent / outdent, go to line, word + snippet suggestions, color swatches,
 /// a Problems panel (live checks), symbol bar, auto indent and web preview.
+/// Largest file the editor opens at all (view-only above 1.5 MB). Code Studio uses this to decide editor tab or normal viewer.
+const editorViewLimitBytes = 4 * 1024 * 1024;
+
 class EditorScreen extends StatefulWidget {
   const EditorScreen({super.key, required this.path, this.embedded = false, this.onDirtyChanged});
 
@@ -40,6 +45,11 @@ class EditorScreen extends StatefulWidget {
 
 class _EditorScreenState extends State<EditorScreen> {
   static const _maxEditBytes = 1536 * 1024;
+
+  /// Big-file mode: files up to 4 MB open VIEW-ONLY (no colours, no checks). Above 300 KB the live checks are switched off.
+  static const _lightBytes = 300 * 1024;
+  bool _readOnly = false;
+  bool _light = false;
 
   late final String _ext = extensionOf(p.basename(widget.path));
   late final String _unit = indentUnitFor(_ext);
@@ -98,13 +108,15 @@ class _EditorScreenState extends State<EditorScreen> {
     try {
       final file = File(widget.path);
       final length = await file.length();
-      if (length > _maxEditBytes) {
+      if (length > editorViewLimitBytes) {
         setState(() {
           _loading = false;
-          _error = 'This file is too large to edit on a phone (limit 1.5 MB).';
+          _error = 'This file is too large for the editor (limit 4 MB).';
         });
         return;
       }
+      _readOnly = length > _maxEditBytes;
+      _light = length > _lightBytes;
       final bytes = await file.readAsBytes();
       final sample = bytes.length > 8000 ? bytes.sublist(0, 8000) : bytes;
       if (sample.contains(0)) {
@@ -115,7 +127,7 @@ class _EditorScreenState extends State<EditorScreen> {
         return;
       }
       final text = utf8.decode(bytes, allowMalformed: true);
-      final c = HighlightingController(text: text, language: highlightLanguageFor(_ext), theme: githubTheme);
+      final c = HighlightingController(text: text, language: _readOnly ? null : highlightLanguageFor(_ext), theme: githubTheme);
       c.addListener(_onChanged);
       _saved = text;
       _lastText = text;
@@ -190,13 +202,14 @@ class _EditorScreenState extends State<EditorScreen> {
   }
 
   void _scheduleLint() {
+    if (_light) return; // big-file mode: no live checks
     _lintTimer?.cancel();
     _lintTimer = Timer(const Duration(milliseconds: 700), _runLint);
   }
 
   void _runLint() {
     final c = _controller;
-    if (c == null || !mounted) return;
+    if (c == null || !mounted || _light) return;
     final t = c.text;
     setState(() {
       _problems = lintText(t, _ext);
@@ -258,6 +271,10 @@ class _EditorScreenState extends State<EditorScreen> {
   void _apply(EditResult r) {
     final c = _controller;
     if (c == null) return;
+    if (_readOnly) {
+      _toast('Big file: view only');
+      return;
+    }
     c.value = c.value.copyWith(text: r.text, selection: r.selection, composing: TextRange.empty);
     _focus.requestFocus();
   }
@@ -270,6 +287,33 @@ class _EditorScreenState extends State<EditorScreen> {
     final start = sel.start < 0 ? t.length : sel.start;
     final end = sel.end < 0 ? t.length : sel.end;
     _apply(EditResult(t.replaceRange(start, end, s), TextSelection.collapsed(offset: start + s.length)));
+  }
+
+  void _setCaret(int offset) {
+    final c = _controller;
+    if (c == null) return;
+    c.selection = TextSelection.collapsed(offset: offset.clamp(0, c.text.length));
+  }
+
+  void _moveCaret({int dx = 0, int dy = 0}) {
+    final c = _controller;
+    if (c == null) return;
+    var off = c.selection.extentOffset < 0 ? c.text.length : c.selection.extentOffset;
+    if (dx != 0) off = moveHorizontal(c.text, off, dx);
+    if (dy != 0) off = moveVertical(c.text, off, dy);
+    _setCaret(off);
+  }
+
+  void _jumpToMatch() {
+    final c = _controller;
+    if (c == null) return;
+    final at = c.selection.baseOffset < 0 ? 0 : c.selection.baseOffset;
+    final m = findMatchingBracket(c.text, at);
+    if (m < 0) {
+      _toast('No matching bracket here');
+    } else {
+      _setCaret(m);
+    }
   }
 
   void _toggleComment() {
@@ -463,7 +507,9 @@ class _EditorScreenState extends State<EditorScreen> {
         final leave = await _confirmLeave();
         if (leave && mounted) nav.pop();
       },
-      child: Scaffold(
+      child: CallbackShortcuts(
+        bindings: _shortcuts(),
+        child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: !widget.embedded,
           title: Text('${p.basename(widget.path)}${_dirty ? ' *' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -511,6 +557,9 @@ class _EditorScreenState extends State<EditorScreen> {
                     case 'outdent':
                       _shift(indent: false);
                       break;
+                    case 'match':
+                      _jumpToMatch();
+                      break;
                     case 'history':
                       _openHistory();
                       break;
@@ -528,6 +577,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   PopupMenuItem(value: 'goto', child: Text('Go to line')),
                   PopupMenuItem(value: 'indent', child: Text('Indent')),
                   PopupMenuItem(value: 'outdent', child: Text('Outdent')),
+                  PopupMenuItem(value: 'match', child: Text('Go to matching bracket')),
                   PopupMenuItem(value: 'history', child: Text('Older versions')),
                   PopupMenuItem(value: 'plus', child: Text('Bigger text')),
                   PopupMenuItem(value: 'minus', child: Text('Smaller text')),
@@ -538,7 +588,31 @@ class _EditorScreenState extends State<EditorScreen> {
         ),
         body: _body(bg, fg),
       ),
+      ),
     );
+  }
+
+  /// Desktop / keyboard shortcuts (Ctrl on Windows and Linux, Cmd on macOS).
+  Map<ShortcutActivator, VoidCallback> _shortcuts() {
+    final actions = <LogicalKeyboardKey, VoidCallback>{
+      LogicalKeyboardKey.keyS: () {
+        if (_dirty && !_readOnly) _save();
+      },
+      LogicalKeyboardKey.keyF: () => setState(() => _findOpen = true),
+      LogicalKeyboardKey.keyG: _goToLine,
+      LogicalKeyboardKey.slash: _toggleComment,
+      LogicalKeyboardKey.bracketRight: () => _shift(indent: true),
+      LogicalKeyboardKey.bracketLeft: () => _shift(indent: false),
+      LogicalKeyboardKey.keyB: _jumpToMatch,
+      LogicalKeyboardKey.equal: () => setState(() => _fontSize = math.min(26, _fontSize + 1)),
+      LogicalKeyboardKey.minus: () => setState(() => _fontSize = math.max(9, _fontSize - 1)),
+    };
+    return {
+      for (final e in actions.entries) ...{
+        SingleActivator(e.key, control: true): e.value,
+        SingleActivator(e.key, meta: true): e.value,
+      },
+    };
   }
 
   Widget _body(Color bg, Color fg) {
@@ -564,6 +638,7 @@ class _EditorScreenState extends State<EditorScreen> {
     return Column(
       children: [
         if (_ext == 'py' && _tipOpen) _tip('Python tip: code inside if / for / while / def / class must be indented with 4 spaces. Fyleon adds the spaces for you after ":" and the Problems panel warns about wrong indentation.'),
+        if (_readOnly) _tip('Big file: view only (no colours, no editing). Files up to 1.5 MB can be edited.'),
         if (_findOpen) _findBar(),
         Expanded(
           child: Container(
@@ -610,6 +685,7 @@ class _EditorScreenState extends State<EditorScreen> {
                               controller: c,
                               focusNode: _focus,
                               undoController: _undo,
+                              readOnly: _readOnly,
                               maxLines: null,
                               keyboardType: TextInputType.multiline,
                               style: mono,
@@ -792,10 +868,17 @@ class _EditorScreenState extends State<EditorScreen> {
       color: scheme.surfaceContainerHigh,
       child: SizedBox(
         height: 44,
-        child: ListView(
+        child: Row(children: [
+          _CursorPad(onMove: (dx, dy) => _moveCaret(dx: dx, dy: dy)),
+          Expanded(child: ListView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 6),
           children: [
+            _iconButton(Icons.keyboard_arrow_left_rounded, 'Left', () => _moveCaret(dx: -1)),
+            _iconButton(Icons.keyboard_arrow_right_rounded, 'Right', () => _moveCaret(dx: 1)),
+            _iconButton(Icons.keyboard_arrow_up_rounded, 'Up', () => _moveCaret(dy: -1)),
+            _iconButton(Icons.keyboard_arrow_down_rounded, 'Down', () => _moveCaret(dy: 1)),
+            _iconButton(Icons.unfold_more_rounded, 'Matching bracket', _jumpToMatch),
             _symbolButton('Tab', _unit),
             _iconButton(Icons.format_indent_decrease_rounded, 'Outdent', () => _shift(indent: false)),
             _iconButton(Icons.format_indent_increase_rounded, 'Indent', () => _shift(indent: true)),
@@ -803,7 +886,8 @@ class _EditorScreenState extends State<EditorScreen> {
             _iconButton(Icons.search_rounded, 'Find', () => setState(() => _findOpen = true)),
             for (final s in symbols) _symbolButton(s, s),
           ],
-        ),
+        )),
+        ]),
       ),
     );
   }
@@ -821,6 +905,61 @@ class _EditorScreenState extends State<EditorScreen> {
         constraints: const BoxConstraints(minWidth: 40),
         padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Text(label, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600, fontFamily: 'monospace')),
+      ),
+    );
+  }
+}
+
+/// Drag on this pad to move the caret (right/left = characters, up/down = lines). Works with a finger or a mouse.
+class _CursorPad extends StatefulWidget {
+  const _CursorPad({required this.onMove});
+
+  final void Function(int dx, int dy) onMove;
+
+  @override
+  State<_CursorPad> createState() => _CursorPadState();
+}
+
+class _CursorPadState extends State<_CursorPad> {
+  double _ax = 0;
+  double _ay = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return GestureDetector(
+      onPanStart: (_) {
+        _ax = 0;
+        _ay = 0;
+      },
+      onPanUpdate: (d) {
+        _ax += d.delta.dx;
+        _ay += d.delta.dy;
+        var dx = 0;
+        var dy = 0;
+        while (_ax >= 12) {
+          dx++;
+          _ax -= 12;
+        }
+        while (_ax <= -12) {
+          dx--;
+          _ax += 12;
+        }
+        while (_ay >= 22) {
+          dy++;
+          _ay -= 22;
+        }
+        while (_ay <= -22) {
+          dy--;
+          _ay += 22;
+        }
+        if (dx != 0 || dy != 0) widget.onMove(dx, dy);
+      },
+      child: Container(
+        width: 56,
+        margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+        decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: BorderRadius.circular(10)),
+        child: Icon(Icons.open_with_rounded, size: 20, color: scheme.onPrimaryContainer),
       ),
     );
   }

@@ -34,6 +34,14 @@ Done: `editor/local_history.dart` (last 20 saved versions per file in the app su
 editor menu item "Older versions"; a history error never blocks saving. Code Studio status list has "Older versions" = ready. Tests `test/session39_test.dart`.
 Not done in CS2 yet: split view, desktop shortcuts, big-file mode, bracket matching, code folding, gesture cursor control. Next: owner build log -> fix errors -> then CS2 rest or CS4 (ZIP workspace).
 
+## Session 40: CS2 finished (except code folding) - code written, NOT compiled
+Owner will build after CS2 and test all phases together (sessions 38, 39, 40 are all uncompiled; if the build fails, fix errors first).
+Done: `editor/caret_tools.dart` (matching bracket, caret moves; pure, expectations verified with a Python port), editor: drag cursor pad + arrow keys + "matching bracket" in the key row and menu,
+Ctrl/Cmd shortcuts (S save, F find, G go to line, / comment, ] [ indent, B bracket, = - font size), big-file mode (`editorViewLimitBytes` = 4 MB: above 1.5 MB view-only without colours, above 300 KB no live checks),
+workspace split view (wide >= 700 px: second open file beside the active one, button in the tab strip; all editors stay mounted via Stack + Offstage). Tests `test/session40_test.dart`.
+Honest limits: bracket matching ignores strings/comments; no code folding (not done, Flutter TextField cannot fold lines without a custom editor); split view is not available on phone width; big file mode is view-only (no search-replace edits).
+Next: owner builds + tests CS1+CS2 (checklist: project open, tabs, split on tablet/desktop width, shortcuts need a keyboard, big file > 1.5 MB opens read-only, Older versions, cursor pad drag). Then CS3 (Preview Studio) / CS4 (ZIP workspace) by owner choice, or all remaining phases in one go as owner prefers.
+
 ## Rules for the next session
 0. **Owner wants BIG updates**: several features per session, not one small thing (he has worked on this project for many days). Group 5-7 related items, build them all, then one ZIP. Quality rule stays: re-read the new code against real repo symbols before zipping.
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.

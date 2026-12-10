@@ -35,6 +35,15 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
   final _loadingDirs = <String>{};
   bool _showHidden = false;
 
+  /// Split view (wide screens only): this open file is shown beside the active tab.
+  String? _splitPath;
+
+  String? get _effectiveSplit {
+    final s = _splitPath;
+    if (s == null || s == _tabs.activePath || !_tabs.paths.contains(s)) return null;
+    return s;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -87,7 +96,7 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
 
   Future<void> _openNode(ProjectNode n) async {
     if (n.isDir) return _toggle(n);
-    if (isEditableName(n.name) && n.size <= 1536 * 1024) {
+    if (isEditableName(n.name) && n.size <= editorViewLimitBytes) {
       final ok = _tabs.open(n.path);
       if (!ok) {
         _toast('Close a tab first (8 files can be open at once).');
@@ -274,26 +283,62 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
         ],
       );
 
+  Future<void> _toggleSplit() async {
+    if (_effectiveSplit != null) {
+      setState(() => _splitPath = null);
+      return;
+    }
+    final others = _tabs.paths.where((x) => x != _tabs.activePath).toList();
+    if (others.isEmpty) {
+      _toast('Open a second file first.');
+      return;
+    }
+    if (others.length == 1) {
+      setState(() => _splitPath = others.first);
+      return;
+    }
+    final pick = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Show beside this file'),
+        children: [for (final o in others) SimpleDialogOption(onPressed: () => Navigator.pop(ctx, o), child: Text(p.basename(o)))],
+      ),
+    );
+    if (pick != null && mounted) setState(() => _splitPath = pick);
+  }
+
   Widget _tabStrip() {
     final scheme = Theme.of(context).colorScheme;
+    final wide = MediaQuery.sizeOf(context).width >= 720;
     return SizedBox(
       height: 44,
-      child: ListView(
+      child: Row(children: [
+        Expanded(child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
           for (final path in _tabs.paths)
             Padding(
               padding: const EdgeInsets.fromLTRB(6, 6, 0, 6),
               child: InputChip(
-                selected: path == _tabs.activePath,
+                selected: path == _tabs.activePath || path == _effectiveSplit,
                 label: Text('${p.basename(path)}${_dirty.contains(path) ? ' *' : ''}'),
-                onPressed: () => setState(() => _tabs.open(path)),
+                onPressed: () => setState(() {
+                  if (path == _effectiveSplit) _splitPath = _tabs.activePath; // swap the two sides
+                  _tabs.open(path);
+                }),
                 onDeleted: () => _closeTab(path),
                 deleteIconColor: scheme.onSurfaceVariant,
               ),
             ),
         ],
-      ),
+        )),
+        if (wide)
+          IconButton(
+            tooltip: _effectiveSplit == null ? 'Split view' : 'Close split view',
+            icon: Icon(_effectiveSplit == null ? Icons.vertical_split_rounded : Icons.close_fullscreen_rounded),
+            onPressed: _toggleSplit,
+          ),
+      ]),
     );
   }
 
@@ -306,17 +351,35 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
         _tabStrip(),
         const Divider(height: 1),
         Expanded(
-          child: IndexedStack(
-            index: _tabs.active.clamp(0, _tabs.paths.length - 1),
-            children: [
-              for (final path in _tabs.paths)
-                EditorScreen(
-                  key: ValueKey(path),
-                  path: path,
-                  embedded: true,
-                  onDirtyChanged: (d) => setState(() => d ? _dirty.add(path) : _dirty.remove(path)),
-                ),
-            ],
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final w = box.maxWidth;
+              final split = w >= 700 ? _effectiveSplit : null; // split view only on wide screens
+              final half = w / 2;
+              final active = _tabs.activePath;
+              return Stack(
+                children: [
+                  // Every open editor stays mounted (keeps its text and undo); hidden ones are Offstage.
+                  for (final path in _tabs.paths)
+                    Positioned(
+                      key: ValueKey(path),
+                      top: 0,
+                      bottom: 0,
+                      left: split != null && path == split ? half + 0.5 : 0,
+                      width: split != null && (path == split || path == active) ? half - 0.5 : w,
+                      child: Offstage(
+                        offstage: !(path == active || path == split),
+                        child: EditorScreen(
+                          path: path,
+                          embedded: true,
+                          onDirtyChanged: (d) => setState(() => d ? _dirty.add(path) : _dirty.remove(path)),
+                        ),
+                      ),
+                    ),
+                  if (split != null) Positioned(top: 0, bottom: 0, left: half - 0.5, width: 1, child: ColoredBox(color: Theme.of(context).colorScheme.outlineVariant)),
+                ],
+              );
+            },
           ),
         ),
       ],
