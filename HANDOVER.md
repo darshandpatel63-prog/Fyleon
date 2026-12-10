@@ -42,6 +42,15 @@ workspace split view (wide >= 700 px: second open file beside the active one, bu
 Honest limits: bracket matching ignores strings/comments; no code folding (not done, Flutter TextField cannot fold lines without a custom editor); split view is not available on phone width; big file mode is view-only (no search-replace edits).
 Next: owner builds + tests CS1+CS2 (checklist: project open, tabs, split on tablet/desktop width, shortcuts need a keyboard, big file > 1.5 MB opens read-only, Older versions, cursor pad drag). Then CS3 (Preview Studio) / CS4 (ZIP workspace) by owner choice, or all remaining phases in one go as owner prefers.
 
+## Session 41: CS3 Preview Studio - code written, NOT compiled
+Done: `preview/preview_support.dart` (console bridge script + injection, message parser, console buffer, url helpers, SPA route rule, page list, site version for live reload; pure, tested),
+`local_server.dart` (serves the whole project as site root, injects bridge into HTML only in the response - files on disk unchanged, `/__fyleon_version` for live reload, optional SPA fallback to index.html, more MIME types),
+`preview_screen.dart` (new `root` + `embedded` params; Console panel with error badge, copy/clear; Pages picker; auto-reload toggle; shows current path), editor Preview button now passes `previewRoot`,
+workspace: Preview button (saved file) and, on wide screens, "Live preview beside the editor" (reloads after each save). Tests `test/session41_test.dart` (real loopback server tests, plain Dart).
+Framework levels (honest): L1 static sites + ES modules + importmaps = works; L2 single-page apps with client-side routing (React/Vue/Svelte BUILT output with index.html) = works via SPA fallback; L3 anything needing Node/Vite dev server, npm install, TypeScript/JSX compile = NOT possible on the phone; build elsewhere (Forge on desktop / GitHub Actions) and preview the output folder.
+Known limits: console buffers last 300 lines and clears at every page load; live reload polls every 1.2 s only while a preview is open; the script is injected only into .html/.htm; pages loaded from other origins are not touched; WebView preview still Android/iOS only (desktop with CS12).
+Next: owner builds and tests CS1-CS3 together. Then CS4 (ZIP workspace).
+
 ## Rules for the next session
 0. **Owner wants BIG updates**: several features per session, not one small thing (he has worked on this project for many days). Group 5-7 related items, build them all, then one ZIP. Quality rule stays: re-read the new code against real repo symbols before zipping.
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.

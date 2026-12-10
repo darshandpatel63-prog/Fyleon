@@ -30,6 +30,7 @@ const studioItems = <StudioItem>[
   StudioItem('Older versions', 'A version is kept at every save; compare and restore (editor menu)', true),
   StudioItem('Split view, shortcuts, cursor pad', 'Two files side by side (wide screens), Ctrl/Cmd shortcuts, drag pad, bracket jump', true),
   StudioItem('Big files', 'Up to 4 MB open view-only; live checks off above 300 KB', true),
+  StudioItem('Preview Studio', 'Whole-site preview (pages, links, /absolute paths), console with errors, auto reload, live preview beside the editor (wide screens)', true),
   StudioItem('ZIP workspace', 'Edit files inside a ZIP without extracting', false),
   StudioItem('Git & GitHub', 'Clone, commit, push, backup to your own repository', false),
   StudioItem('GitHub Actions', 'See runs and logs, start a workflow, download results', false),

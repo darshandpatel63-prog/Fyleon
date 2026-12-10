@@ -1,14 +1,26 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+
+import 'preview_support.dart';
 
 /// A tiny web server that lives only on this device (127.0.0.1).
 /// It serves a project folder so relative CSS/JS/images work in the preview,
 /// and can serve unsaved editor text instead of the file on disk.
 class LocalPreviewServer {
-  LocalPreviewServer(this.root);
+  LocalPreviewServer(this.root, {this.injectBridge = true, this.spaFallback = false, this.liveReload = true});
 
   final String root;
+
+  /// Adds the console / live-reload script to every HTML page (preview only; the files on disk are never changed).
+  final bool injectBridge;
+
+  /// Unknown paths without a file extension get /index.html (client-side routers of single-page apps).
+  final bool spaFallback;
+
+  /// When false the page does not reload itself after a save.
+  bool liveReload;
   final Map<String, String> overrides = {}; // "/index.html" -> text
   HttpServer? _server;
 
@@ -30,11 +42,19 @@ class LocalPreviewServer {
       var rel = Uri.decodeComponent(req.uri.path);
       if (rel.endsWith('/')) rel += 'index.html';
 
+      if (rel == versionPath) {
+        req.response.headers.contentType = ContentType.text;
+        req.response.headers.set('Cache-Control', 'no-store');
+        req.response.write(liveReload ? await siteVersion(root) : 'off');
+        await req.response.close();
+        return;
+      }
+
       final override = overrides[rel];
       if (override != null) {
         req.response.headers.contentType = _mime(rel);
         req.response.headers.set('Cache-Control', 'no-store');
-        req.response.write(override);
+        req.response.write(_isHtml(rel) && injectBridge ? injectConsoleBridge(override) : override);
         await req.response.close();
         return;
       }
@@ -45,7 +65,15 @@ class LocalPreviewServer {
         await req.response.close();
         return;
       }
-      final f = File(full);
+      var f = File(full);
+      var servedPath = full;
+      if (!await f.exists() && spaFallback && isSpaRoute(rel)) {
+        final index = File(p.join(root, 'index.html'));
+        if (await index.exists()) {
+          f = index;
+          servedPath = index.path;
+        }
+      }
       if (!await f.exists()) {
         req.response.statusCode = HttpStatus.notFound;
         req.response.headers.contentType = ContentType.text;
@@ -53,8 +81,13 @@ class LocalPreviewServer {
         await req.response.close();
         return;
       }
-      req.response.headers.contentType = _mime(full);
+      req.response.headers.contentType = _mime(servedPath);
       req.response.headers.set('Cache-Control', 'no-store');
+      if (injectBridge && _isHtml(servedPath)) {
+        req.response.write(injectConsoleBridge(utf8.decode(await f.readAsBytes(), allowMalformed: true)));
+        await req.response.close();
+        return;
+      }
       await req.response.addStream(f.openRead());
       await req.response.close();
     } catch (_) {
@@ -63,6 +96,11 @@ class LocalPreviewServer {
         await req.response.close();
       } catch (_) {}
     }
+  }
+
+  bool _isHtml(String path) {
+    final e = p.extension(path).toLowerCase();
+    return e == '.html' || e == '.htm';
   }
 
   ContentType _mime(String path) {
@@ -96,6 +134,20 @@ class LocalPreviewServer {
         return ContentType.parse('font/woff2');
       case '.ttf':
         return ContentType.parse('font/ttf');
+      case '.wasm':
+        return ContentType.parse('application/wasm');
+      case '.map':
+        return ContentType.parse('application/json; charset=utf-8');
+      case '.xml':
+        return ContentType.parse('application/xml; charset=utf-8');
+      case '.webmanifest':
+        return ContentType.parse('application/manifest+json');
+      case '.pdf':
+        return ContentType.parse('application/pdf');
+      case '.mp4':
+        return ContentType.parse('video/mp4');
+      case '.mp3':
+        return ContentType.parse('audio/mpeg');
       case '.txt':
       case '.md':
         return ContentType.parse('text/plain; charset=utf-8');

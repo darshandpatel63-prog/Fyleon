@@ -29,7 +29,7 @@ import 'local_history.dart';
 const editorViewLimitBytes = 4 * 1024 * 1024;
 
 class EditorScreen extends StatefulWidget {
-  const EditorScreen({super.key, required this.path, this.embedded = false, this.onDirtyChanged});
+  const EditorScreen({super.key, required this.path, this.embedded = false, this.onDirtyChanged, this.previewRoot});
 
   final String path;
 
@@ -38,6 +38,9 @@ class EditorScreen extends StatefulWidget {
 
   /// Tells the workspace when this file has (or no longer has) unsaved changes.
   final ValueChanged<bool>? onDirtyChanged;
+
+  /// Code Studio: project folder used as the web site root by the preview (other pages, /absolute links, live reload).
+  final String? previewRoot;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -467,7 +470,7 @@ class _EditorScreenState extends State<EditorScreen> {
   Future<void> _preview() async {
     final c = _controller;
     if (c == null || !mounted) return;
-    await Navigator.of(context).push(fadeSlideRoute(PreviewScreen(path: widget.path, liveText: c.text)));
+    await Navigator.of(context).push(fadeSlideRoute(PreviewScreen(path: widget.path, liveText: c.text, root: widget.previewRoot)));
   }
 
   Future<bool> _confirmLeave() async {

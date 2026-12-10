@@ -5,10 +5,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../editor/editor_screen.dart';
+import '../preview/preview_screen.dart';
 import '../files/data/file_ops.dart';
 import '../files/data/trash_service.dart';
 import '../files/domain/file_item.dart';
 import '../files/presentation/file_actions.dart';
+import '../../shared/widgets/animations.dart';
 import 'core/open_tabs.dart';
 import 'core/project_search.dart';
 import 'core/project_store.dart';
@@ -37,6 +39,9 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
 
   /// Split view (wide screens only): this open file is shown beside the active tab.
   String? _splitPath;
+
+  /// Wide screens: the saved page of the active HTML/Markdown/SVG file is shown beside the editor and reloads itself after every save.
+  bool _livePreview = false;
 
   String? get _effectiveSplit {
     final s = _splitPath;
@@ -207,6 +212,24 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
     }
   }
 
+  // ------------------------------------------------------------ preview
+
+  bool get _canPreviewActive {
+    final a = _tabs.activePath;
+    if (a == null) return false;
+    const ok = {'.html', '.htm', '.svg', '.md', '.markdown'};
+    return ok.contains(p.extension(a).toLowerCase());
+  }
+
+  /// Opens the Preview Studio for the active file with the project folder as the site root.
+  /// Unsaved text: use the Preview button inside the editor (it shows what you typed).
+  void _previewActive() {
+    final a = _tabs.activePath;
+    if (a == null) return;
+    if (_dirty.contains(a)) _toast('Unsaved changes are not shown here. Save first, or use the editor Preview button.');
+    Navigator.of(context).push(fadeSlideRoute(PreviewScreen(path: a, root: widget.root)));
+  }
+
   // ------------------------------------------------------------ search
 
   Future<void> _search() async {
@@ -332,6 +355,12 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
             ),
         ],
         )),
+        if (wide && _canPreviewActive)
+          IconButton(
+            tooltip: _livePreview ? 'Close live preview' : 'Live preview beside the editor',
+            icon: Icon(_livePreview ? Icons.visibility_off_rounded : Icons.visibility_rounded),
+            onPressed: () => setState(() => _livePreview = !_livePreview),
+          ),
         if (wide)
           IconButton(
             tooltip: _effectiveSplit == null ? 'Split view' : 'Close split view',
@@ -354,7 +383,8 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
           child: LayoutBuilder(
             builder: (context, box) {
               final w = box.maxWidth;
-              final split = w >= 700 ? _effectiveSplit : null; // split view only on wide screens
+              final live = w >= 700 && _livePreview && _canPreviewActive;
+              final split = (w >= 700 && !live) ? _effectiveSplit : null; // split view only on wide screens
               final half = w / 2;
               final active = _tabs.activePath;
               return Stack(
@@ -366,17 +396,27 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
                       top: 0,
                       bottom: 0,
                       left: split != null && path == split ? half + 0.5 : 0,
-                      width: split != null && (path == split || path == active) ? half - 0.5 : w,
+                      width: (split != null && (path == split || path == active)) || (live && path == active) ? half - 0.5 : w,
                       child: Offstage(
                         offstage: !(path == active || path == split),
                         child: EditorScreen(
                           path: path,
                           embedded: true,
+                          previewRoot: widget.root,
                           onDirtyChanged: (d) => setState(() => d ? _dirty.add(path) : _dirty.remove(path)),
                         ),
                       ),
                     ),
-                  if (split != null) Positioned(top: 0, bottom: 0, left: half - 0.5, width: 1, child: ColoredBox(color: Theme.of(context).colorScheme.outlineVariant)),
+                  if (live && active != null)
+                    Positioned(
+                      key: const ValueKey('live-preview'),
+                      top: 0,
+                      bottom: 0,
+                      left: half + 0.5,
+                      width: half - 0.5,
+                      child: PreviewScreen(key: ValueKey('live-$active'), path: active, root: widget.root, embedded: true),
+                    ),
+                  if (split != null || live) Positioned(top: 0, bottom: 0, left: half - 0.5, width: 1, child: ColoredBox(color: Theme.of(context).colorScheme.outlineVariant)),
                 ],
               );
             },
@@ -402,6 +442,7 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
         appBar: AppBar(
           title: Text(projectNameOf(widget.root), maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: [
+            if (_canPreviewActive) IconButton(tooltip: 'Preview (saved file)', icon: const Icon(Icons.play_circle_outline_rounded), onPressed: _previewActive),
             IconButton(tooltip: 'Search in project', icon: const Icon(Icons.search_rounded), onPressed: _search),
             IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _refreshAll),
           ],
