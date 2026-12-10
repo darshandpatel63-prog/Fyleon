@@ -11,6 +11,7 @@ import '../files/data/trash_service.dart';
 import '../files/domain/file_item.dart';
 import '../files/presentation/file_actions.dart';
 import '../../shared/widgets/animations.dart';
+import 'zipws/zip_workspace_screen.dart';
 import 'core/open_tabs.dart';
 import 'core/project_search.dart';
 import 'core/project_store.dart';
@@ -101,6 +102,11 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
 
   Future<void> _openNode(ProjectNode n) async {
     if (n.isDir) return _toggle(n);
+    if (n.name.toLowerCase().endsWith('.zip')) {
+      await Navigator.of(context).push(fadeSlideRoute(ZipWorkspaceScreen(path: n.path)));
+      if (mounted) await _refreshAll();
+      return;
+    }
     if (isEditableName(n.name) && n.size <= editorViewLimitBytes) {
       final ok = _tabs.open(n.path);
       if (!ok) {

@@ -15,6 +15,7 @@ import '../../shared/widgets/bottom_safe.dart';
 import '../files/application/browse_controller.dart';
 import '../files/domain/file_item.dart';
 import '../files/domain/file_kind.dart';
+import '../codestudio/zipws/zip_workspace_screen.dart';
 import 'viewer_screen.dart';
 
 class ArchiveEntry {
@@ -230,6 +231,12 @@ class _ArchiveViewerScreenState extends ConsumerState<ArchiveViewerScreen> {
         appBar: AppBar(
           title: Text(widget.item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: [
+            if (entries != null && widget.item.name.toLowerCase().endsWith('.zip'))
+              IconButton(
+                tooltip: 'Edit this ZIP (no extracting)',
+                icon: const Icon(Icons.edit_note_rounded),
+                onPressed: _busy ? null : () => Navigator.of(context).push(fadeSlideRoute(ZipWorkspaceScreen(path: widget.item.path))),
+              ),
             if (entries != null)
               IconButton(tooltip: 'Extract all', icon: const Icon(Icons.unarchive_rounded), onPressed: _busy ? null : _extractAll),
           ],

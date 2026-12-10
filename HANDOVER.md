@@ -51,6 +51,14 @@ Framework levels (honest): L1 static sites + ES modules + importmaps = works; L2
 Known limits: console buffers last 300 lines and clears at every page load; live reload polls every 1.2 s only while a preview is open; the script is injected only into .html/.htm; pages loaded from other origins are not touched; WebView preview still Android/iOS only (desktop with CS12).
 Next: owner builds and tests CS1-CS3 together. Then CS4 (ZIP workspace).
 
+## Session 42: CS4 ZIP virtual workspace - code written, NOT compiled
+Done: `codestudio/zipws/zip_workspace.dart` (pure core: safe names, load snapshot with limits 80 MB / 200 MB / 20000 entries, refuses unsafe or duplicate entries instead of losing them,
+in-memory edit: write/makeDir/delete/rename with validation, change summary, encode via `ZipEncoder`, `verifyZipBytes` re-decodes and compares every file, `saveZipInPlace` = temp file -> verify -> protected backup (app support folder `zip_backups/`) -> atomic rename, original untouched on any failure, `saveZipAs` refuses overwrite, `extractTo` safe join),
+`zip_workspace_screen.dart` (browse folders, edit text files with the normal editor via ONE temp file, add file from phone, new file/folder, rename, delete with confirmation, save sheet: update same ZIP / save as new / extract to folder, leave guard). Entry points: archive viewer (Edit icon for .zip), Code Studio home "Open a ZIP", tapping a .zip in the project explorer.
+Tests: `test/session42_test.dart` (real files on disk). RISK to check first in the build log: `ArchiveFile(name, size, bytes)` and `ZipEncoder().encode` were written to work with archive 3.x and 4.x but could not be compiled here.
+Honest limits: only .zip (not APK/AAB/JAR: editing would break signatures); whole ZIP is held in memory (limits above); entry timestamps and file permissions of unchanged entries are not preserved (re-encoded); image/binary entries open in a read-only viewer; backup is always made when updating the same ZIP; encrypted ZIPs are not supported.
+Next: CS5 (Bug Reporter) or owner's build feedback.
+
 ## Rules for the next session
 0. **Owner wants BIG updates**: several features per session, not one small thing (he has worked on this project for many days). Group 5-7 related items, build them all, then one ZIP. Quality rule stays: re-read the new code against real repo symbols before zipping.
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.

@@ -24,7 +24,7 @@ void main() {
   group('Code Studio status list is honest', () {
     test('only features that exist are marked ready', () {
       final ready = studioItems.where((i) => i.ready).map((i) => i.title).toSet();
-      expect(ready, {'Code editor', 'Web preview', 'Open any code file', 'Projects & many tabs', 'Older versions', 'Split view, shortcuts, cursor pad', 'Big files', 'Preview Studio'});
+      expect(ready, {'Code editor', 'Web preview', 'Open any code file', 'Projects & many tabs', 'Older versions', 'Split view, shortcuts, cursor pad', 'Big files', 'Preview Studio', 'ZIP workspace'});
       expect(studioItems.where((i) => !i.ready), isNotEmpty);
     });
   });

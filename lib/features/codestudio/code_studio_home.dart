@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +9,7 @@ import '../files/presentation/file_actions.dart';
 import 'core/project_store.dart';
 import 'core/project_tree.dart';
 import 'folder_picker_screen.dart';
+import 'zipws/zip_workspace_screen.dart';
 import 'workspace_screen.dart';
 
 /// One line of the Code Studio status list.
@@ -31,7 +33,7 @@ const studioItems = <StudioItem>[
   StudioItem('Split view, shortcuts, cursor pad', 'Two files side by side (wide screens), Ctrl/Cmd shortcuts, drag pad, bracket jump', true),
   StudioItem('Big files', 'Up to 4 MB open view-only; live checks off above 300 KB', true),
   StudioItem('Preview Studio', 'Whole-site preview (pages, links, /absolute paths), console with errors, auto reload, live preview beside the editor (wide screens)', true),
-  StudioItem('ZIP workspace', 'Edit files inside a ZIP without extracting', false),
+  StudioItem('ZIP workspace', 'Edit files inside a ZIP without extracting; safe save with backup; save as new ZIP; extract', true),
   StudioItem('Git & GitHub', 'Clone, commit, push, backup to your own repository', false),
   StudioItem('GitHub Actions', 'See runs and logs, start a workflow, download results', false),
   StudioItem('Fyleon Forge', 'Our own local workflows (.fyleon/forge/workflows/*.forge.yml)', false),
@@ -59,6 +61,22 @@ class CodeStudioHome extends ConsumerWidget {
     final path = await Navigator.of(context).push<String>(fadeSlideRoute(const FolderPickerScreen()));
     if (path == null || !context.mounted) return;
     await _openProject(context, ref, path);
+  }
+
+  Future<void> _openZip(BuildContext context) async {
+    PlatformFile? picked;
+    try {
+      picked = await FilePicker.pickFile();
+    } catch (_) {
+      return;
+    }
+    final path = picked?.path;
+    if (path == null || !context.mounted) return;
+    if (!path.toLowerCase().endsWith('.zip')) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Please choose a .zip file.')));
+      return;
+    }
+    await Navigator.of(context).push(fadeSlideRoute(ZipWorkspaceScreen(path: path)));
   }
 
   @override
@@ -89,6 +107,11 @@ class CodeStudioHome extends ConsumerWidget {
                       onPressed: () => _chooseProject(context, ref),
                       icon: const Icon(Icons.folder_open_rounded),
                       label: const Text('Open project folder'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => _openZip(context),
+                      icon: const Icon(Icons.folder_zip_rounded),
+                      label: const Text('Open a ZIP'),
                     ),
                     OutlinedButton.icon(
                       onPressed: () => pickAndOpenFile(context, ref),
