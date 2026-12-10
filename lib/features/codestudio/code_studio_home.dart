@@ -27,6 +27,7 @@ const studioItems = <StudioItem>[
   StudioItem('Web preview', 'HTML / CSS / JS / Markdown / SVG in phone, tablet, desktop view', true),
   StudioItem('Open any code file', 'From the file manager or the picker', true),
   StudioItem('Projects & many tabs', 'Open a folder as a project, explorer, up to 8 files in tabs, search in project', true),
+  StudioItem('Older versions', 'A version is kept at every save; compare and restore (editor menu)', true),
   StudioItem('ZIP workspace', 'Edit files inside a ZIP without extracting', false),
   StudioItem('Git & GitHub', 'Clone, commit, push, backup to your own repository', false),
   StudioItem('GitHub Actions', 'See runs and logs, start a workflow, download results', false),

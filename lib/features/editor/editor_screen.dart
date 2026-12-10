@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_highlight/themes/atom-one-dark.dart';
 import 'package:flutter_highlight/themes/github.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../../shared/widgets/animations.dart';
 import '../../shared/widgets/bottom_safe.dart';
@@ -16,6 +17,8 @@ import '../files/domain/file_kind.dart';
 import '../preview/preview_screen.dart';
 import 'code_tools.dart';
 import 'highlighting_controller.dart';
+import 'history_sheet.dart';
+import 'local_history.dart';
 
 /// Code / text editor with: syntax colors, line numbers, undo/redo, save, find & replace,
 /// comment toggle, indent / outdent, go to line, word + snippet suggestions, color swatches,
@@ -206,10 +209,36 @@ class _EditorScreenState extends State<EditorScreen> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
   }
 
+  // ------------------------------------------------------------ local history (kept per save, in the app's own folder)
+
+  Future<LocalHistory> _history() async {
+    final dir = await getApplicationSupportDirectory();
+    return LocalHistory(Directory(p.join(dir.path, 'file_history')));
+  }
+
+  /// Keeps the text that is on disk right now before it is overwritten. A history error must never stop saving.
+  Future<void> _keepVersion() async {
+    try {
+      if (_saved.isNotEmpty) await (await _history()).snapshot(widget.path, _saved);
+    } catch (_) {}
+  }
+
+  Future<void> _openHistory() async {
+    final c = _controller;
+    if (c == null) return;
+    final h = await _history();
+    if (!mounted) return;
+    final text = await showHistorySheet(context, history: h, filePath: widget.path, currentText: c.text);
+    if (text == null || !mounted) return;
+    c.value = TextEditingValue(text: text, selection: const TextSelection.collapsed(offset: 0));
+    _toast('Version restored. Tap Save to keep it.');
+  }
+
   Future<bool> _save() async {
     final c = _controller;
     if (c == null) return false;
     try {
+      await _keepVersion();
       await File(widget.path).writeAsString(c.text);
       _saved = c.text;
       if (mounted) {
@@ -482,6 +511,9 @@ class _EditorScreenState extends State<EditorScreen> {
                     case 'outdent':
                       _shift(indent: false);
                       break;
+                    case 'history':
+                      _openHistory();
+                      break;
                     case 'plus':
                       setState(() => _fontSize = math.min(26, _fontSize + 1));
                       break;
@@ -496,6 +528,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   PopupMenuItem(value: 'goto', child: Text('Go to line')),
                   PopupMenuItem(value: 'indent', child: Text('Indent')),
                   PopupMenuItem(value: 'outdent', child: Text('Outdent')),
+                  PopupMenuItem(value: 'history', child: Text('Older versions')),
                   PopupMenuItem(value: 'plus', child: Text('Bigger text')),
                   PopupMenuItem(value: 'minus', child: Text('Smaller text')),
                 ],

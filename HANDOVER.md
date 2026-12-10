@@ -27,6 +27,13 @@ Done (all under `lib/features/codestudio/`):
 Not done / honest: search result tap opens the file but does NOT jump to the line yet; renaming a file with unsaved changes is blocked; no split view / local history yet (CS2); desktop folders still missing.
 Next steps: owner runs Android Build (debug), sends the compile log, then device test: Features > Code Studio > Open project folder > create file, edit in 2 tabs, save, rename, delete (check Trash), search. Then CS2 (editor upgrade) or CS3/CS4 by owner choice.
 
+## Session 39: CS2 part 1 = local history + diff in the editor - code written, NOT compiled
+Owner said "Done, start next" but sent no build log, so session 38 + 39 code are both still uncompiled. FIRST THING next time: ask for / read the compile log.
+Done: `editor/local_history.dart` (last 20 saved versions per file in the app support folder `file_history/`, never inside the project, dedupe, prune),
+`editor/line_diff.dart` (LCS line diff, prefix/suffix cut, 2000x2000 limit), `editor/history_sheet.dart` (list, diff view, restore into editor; user still taps Save),
+editor menu item "Older versions"; a history error never blocks saving. Code Studio status list has "Older versions" = ready. Tests `test/session39_test.dart`.
+Not done in CS2 yet: split view, desktop shortcuts, big-file mode, bracket matching, code folding, gesture cursor control. Next: owner build log -> fix errors -> then CS2 rest or CS4 (ZIP workspace).
+
 ## Rules for the next session
 0. **Owner wants BIG updates**: several features per session, not one small thing (he has worked on this project for many days). Group 5-7 related items, build them all, then one ZIP. Quality rule stays: re-read the new code against real repo symbols before zipping.
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
