@@ -43,7 +43,7 @@ Android + desktop together: UI is adaptive (phone = bottom sheets, extra key row
 | Phase | Content | Status |
 |---|---|---|
 | CS0 | Features page (new tab), Code Studio entry page (honest status list), banner policy, bigger/video native ads, version input in build workflow, this plan | [x] session 37 (code written, not compiled) |
-| CS1 | Project model (folder), Project explorer (tree, create/rename/delete with confirmation), multi-tab editor, recent projects, search in project, file/folder backup copy before destructive ops | |
+| CS1 | Project model (folder), Project explorer (tree, create/rename/delete to Trash with confirmation), multi-tab editor, recent projects, search in project | [x] session 38 (code written, not compiled). Backup-before-destructive-op moves to CS7 |
 | CS2 | Editor upgrade: extra key row, cursor/selection gestures, split view, desktop shortcuts, big-file mode, local history/diff, bracket match, code folding where possible | |
 | CS3 | Preview Studio: multi-page sites, console + error capture, hot reload on save, framework levels (static first) | |
 | CS4 | ZIP virtual workspace: browse/edit/preview/bug-scan without extracting; save dialog = same ZIP / new ZIP / extract; temp-file + verify + atomic replace, optional protected backup | |
@@ -136,11 +136,11 @@ Targets: local folder / ZIP, own GitHub repo (branch `fyleon-backup/<project>`),
 
 ## 10. Master checklist (IDs; status updated every session)
 Format: ID | requirement | Android | Desktop | target | status.
-- CS-ED-01 multi-file editor tabs | yes | yes | local | todo
+- CS-ED-01 multi-file editor tabs | yes | yes | local | **done (code, not compiled)**
 - CS-ED-02 syntax/search/replace/undo | yes | later | local | **done (single file)**
 - CS-ED-03 mobile key row + gestures | yes | n/a | local | partly (symbol bar)
 - CS-ED-04 desktop shortcuts, split view | n/a | yes | local | todo
-- CS-PRJ-01 project explorer | yes | yes | local | todo
+- CS-PRJ-01 project explorer | yes | yes | local | **done (code, not compiled)**
 - CS-PV-01 web preview single page | yes | later (needs desktop WebView) | local | **done**
 - CS-PV-02 multi-page site + console | yes | later | local | todo
 - CS-ZIP-01 ZIP list/extract | yes | yes | local | **done (viewer)**

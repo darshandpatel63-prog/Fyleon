@@ -1,0 +1,476 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
+
+import '../editor/editor_screen.dart';
+import '../files/data/file_ops.dart';
+import '../files/data/trash_service.dart';
+import '../files/domain/file_item.dart';
+import '../files/presentation/file_actions.dart';
+import 'core/open_tabs.dart';
+import 'core/project_search.dart';
+import 'core/project_store.dart';
+import 'core/project_tree.dart';
+
+/// Code Studio workspace for ONE project folder: explorer (lazy, folder by folder), several editor tabs,
+/// search in project. Nothing runs in the background; search runs only when the user taps it.
+/// NO banner ad here: a banner must never cover the place where code is written.
+class WorkspaceScreen extends ConsumerStatefulWidget {
+  const WorkspaceScreen({super.key, required this.root});
+
+  final String root;
+
+  @override
+  ConsumerState<WorkspaceScreen> createState() => _WorkspaceScreenState();
+}
+
+class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
+  final _scaffoldKey = GlobalKey<ScaffoldState>();
+  final _tabs = OpenTabs();
+  final _dirty = <String>{};
+  final _expanded = <String>{};
+  final _children = <String, List<ProjectNode>>{};
+  final _loadingDirs = <String>{};
+  bool _showHidden = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(recentProjectsProvider.notifier).add(widget.root);
+    });
+    _expand(widget.root);
+  }
+
+  void _toast(String m) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+  }
+
+  // ------------------------------------------------------------ explorer data
+
+  Future<void> _expand(String dir) async {
+    if (_loadingDirs.contains(dir)) return;
+    _loadingDirs.add(dir);
+    try {
+      final list = await listFolder(dir, showHidden: _showHidden);
+      if (!mounted) return;
+      setState(() {
+        _children[dir] = list;
+        _expanded.add(dir);
+      });
+    } catch (e) {
+      _toast(friendlyError(e).message);
+    } finally {
+      _loadingDirs.remove(dir);
+    }
+  }
+
+  Future<void> _refreshAll() async {
+    final open = _expanded.toList();
+    _children.clear();
+    for (final d in open) {
+      if (Directory(d).existsSync()) await _expand(d);
+    }
+  }
+
+  void _toggle(ProjectNode n) {
+    if (_expanded.contains(n.path)) {
+      setState(() => _expanded.remove(n.path));
+    } else {
+      _expand(n.path);
+    }
+  }
+
+  // ------------------------------------------------------------ files
+
+  Future<void> _openNode(ProjectNode n) async {
+    if (n.isDir) return _toggle(n);
+    if (isEditableName(n.name) && n.size <= 1536 * 1024) {
+      final ok = _tabs.open(n.path);
+      if (!ok) {
+        _toast('Close a tab first (8 files can be open at once).');
+        return;
+      }
+      setState(() {});
+      return;
+    }
+    final item = FileItem.tryFromPath(n.path);
+    if (item == null) return;
+    await openFile(context, ref, item);
+  }
+
+  Future<void> _closeTab(String path) async {
+    if (_dirty.contains(path)) {
+      final ok = await _confirm('Close without saving?', '${p.basename(path)} has unsaved changes. Use the Save button first, or discard them.', 'Discard');
+      if (!ok) return;
+    }
+    setState(() {
+      _dirty.remove(path);
+      _tabs.close(path);
+    });
+  }
+
+  Future<bool> _confirm(String title, String message, String action) async {
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(action)),
+        ],
+      ),
+    );
+    return r ?? false;
+  }
+
+  Future<String?> _ask(String title, String hint, {String initial = ''}) {
+    final c = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(controller: c, autofocus: true, decoration: InputDecoration(hintText: hint), onSubmitted: (v) => Navigator.pop(ctx, v)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('OK')),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _create(String dir, {required bool folder}) async {
+    final name = await _ask(folder ? 'New folder' : 'New file', folder ? 'Folder name' : 'File name, e.g. index.html');
+    if (name == null || name.trim().isEmpty) return;
+    try {
+      final path = folder ? await createFolder(dir, name) : await createFile(dir, name);
+      await _expand(dir);
+      if (!folder && mounted) {
+        final node = ProjectNode(path: path, name: p.basename(path), isDir: false, size: 0);
+        await _openNode(node);
+      }
+    } catch (e) {
+      _toast(friendlyError(e).message);
+    }
+  }
+
+  Future<void> _rename(ProjectNode n) async {
+    if (_dirty.any((d) => d == n.path || d.startsWith('${n.path}${p.separator}'))) {
+      _toast('Save the open file first, then rename.');
+      return;
+    }
+    final name = await _ask('Rename', 'New name', initial: n.name);
+    if (name == null || name.trim().isEmpty || name.trim() == n.name) return;
+    try {
+      final to = await renameEntity(n.path, name);
+      setState(() {
+        if (n.isDir) {
+          _tabs.closeUnder(n.path, p.separator);
+          _expanded.removeWhere((e) => e == n.path || e.startsWith('${n.path}${p.separator}'));
+        } else {
+          _tabs.rename(n.path, to);
+        }
+      });
+      await _refreshAll();
+    } catch (e) {
+      _toast(friendlyError(e).message);
+    }
+  }
+
+  /// Delete = move to the Fyleon Trash (30 days, restore from Files > Trash). Never a permanent delete here.
+  Future<void> _delete(ProjectNode n) async {
+    final ok = await _confirm('Move to Trash?', '${n.name}${n.isDir ? ' and everything inside it' : ''} will be moved to the Trash. You can restore it for 30 days.', 'Move to Trash');
+    if (!ok) return;
+    try {
+      await moveToTrash(n.path);
+      setState(() {
+        final gone = _tabs.closeUnder(n.path, p.separator);
+        _dirty.removeAll(gone);
+        _expanded.removeWhere((e) => e == n.path || e.startsWith('${n.path}${p.separator}'));
+      });
+      await _refreshAll();
+      _toast('Moved to Trash');
+    } catch (e) {
+      _toast(friendlyError(e).message);
+    }
+  }
+
+  // ------------------------------------------------------------ search
+
+  Future<void> _search() async {
+    final hit = await showModalBottomSheet<SearchHit>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => _SearchSheet(root: widget.root),
+    );
+    if (hit == null || !mounted) return;
+    await _openNode(ProjectNode(path: hit.path, name: p.basename(hit.path), isDir: false, size: 0));
+    _toast('${p.basename(hit.path)}: line ${hit.line}');
+  }
+
+  // ------------------------------------------------------------ UI
+
+  Widget _explorerRows() {
+    final rows = <Widget>[];
+    void add(String dir, int depth) {
+      for (final n in _children[dir] ?? const <ProjectNode>[]) {
+        final open = _expanded.contains(n.path);
+        rows.add(_NodeRow(
+          node: n,
+          depth: depth,
+          open: open,
+          active: n.path == _tabs.activePath,
+          dirty: _dirty.contains(n.path),
+          onTap: () {
+            _openNode(n);
+            if (!n.isDir) _scaffoldKey.currentState?.closeDrawer();
+          },
+          onAction: (a) {
+            switch (a) {
+              case 'file':
+                _create(n.isDir ? n.path : p.dirname(n.path), folder: false);
+              case 'folder':
+                _create(n.isDir ? n.path : p.dirname(n.path), folder: true);
+              case 'rename':
+                _rename(n);
+              case 'delete':
+                _delete(n);
+            }
+          },
+        ));
+        if (n.isDir && open) add(n.path, depth + 1);
+      }
+    }
+
+    add(widget.root, 0);
+    if (rows.isEmpty) rows.add(const Padding(padding: EdgeInsets.all(24), child: Text('This project is empty. Tap + to create a file.')));
+    return ListView(padding: const EdgeInsets.only(bottom: 24), children: rows);
+  }
+
+  Widget _explorerPanel() => Column(
+        children: [
+          ListTile(
+            dense: true,
+            title: Text(projectNameOf(widget.root), style: const TextStyle(fontWeight: FontWeight.w800), maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              IconButton(tooltip: 'New file', icon: const Icon(Icons.note_add_rounded), onPressed: () => _create(widget.root, folder: false)),
+              IconButton(tooltip: 'New folder', icon: const Icon(Icons.create_new_folder_rounded), onPressed: () => _create(widget.root, folder: true)),
+              IconButton(
+                tooltip: _showHidden ? 'Hide hidden files' : 'Show hidden files',
+                icon: Icon(_showHidden ? Icons.visibility_rounded : Icons.visibility_off_rounded),
+                onPressed: () {
+                  setState(() => _showHidden = !_showHidden);
+                  _refreshAll();
+                },
+              ),
+            ]),
+          ),
+          const Divider(height: 1),
+          Expanded(child: _explorerRows()),
+        ],
+      );
+
+  Widget _tabStrip() {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      height: 44,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          for (final path in _tabs.paths)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 6, 0, 6),
+              child: InputChip(
+                selected: path == _tabs.activePath,
+                label: Text('${p.basename(path)}${_dirty.contains(path) ? ' *' : ''}'),
+                onPressed: () => setState(() => _tabs.open(path)),
+                onDeleted: () => _closeTab(path),
+                deleteIconColor: scheme.onSurfaceVariant,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _editorArea() {
+    if (_tabs.paths.isEmpty) {
+      return const Center(child: Padding(padding: EdgeInsets.all(24), child: Text('Open a file from the explorer.\nSwipe from the left edge or tap the folder icon.', textAlign: TextAlign.center)));
+    }
+    return Column(
+      children: [
+        _tabStrip(),
+        const Divider(height: 1),
+        Expanded(
+          child: IndexedStack(
+            index: _tabs.active.clamp(0, _tabs.paths.length - 1),
+            children: [
+              for (final path in _tabs.paths)
+                EditorScreen(
+                  key: ValueKey(path),
+                  path: path,
+                  embedded: true,
+                  onDirtyChanged: (d) => setState(() => d ? _dirty.add(path) : _dirty.remove(path)),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 720;
+    return PopScope(
+      canPop: _dirty.isEmpty,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop) return;
+        final nav = Navigator.of(context);
+        final leave = await _confirm('Leave without saving?', '${_dirty.length} file(s) have unsaved changes.', 'Discard and leave');
+        if (leave && mounted) nav.pop();
+      },
+      child: Scaffold(
+        key: _scaffoldKey,
+        appBar: AppBar(
+          title: Text(projectNameOf(widget.root), maxLines: 1, overflow: TextOverflow.ellipsis),
+          actions: [
+            IconButton(tooltip: 'Search in project', icon: const Icon(Icons.search_rounded), onPressed: _search),
+            IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _refreshAll),
+          ],
+        ),
+        drawer: wide ? null : Drawer(child: SafeArea(child: _explorerPanel())),
+        body: SafeArea(
+          child: wide
+              ? Row(children: [SizedBox(width: 290, child: _explorerPanel()), const VerticalDivider(width: 1), Expanded(child: _editorArea())])
+              : _editorArea(),
+        ),
+      ),
+    );
+  }
+}
+
+class _NodeRow extends StatelessWidget {
+  const _NodeRow({required this.node, required this.depth, required this.open, required this.active, required this.dirty, required this.onTap, required this.onAction});
+
+  final ProjectNode node;
+  final int depth;
+  final bool open;
+  final bool active;
+  final bool dirty;
+  final VoidCallback onTap;
+  final ValueChanged<String> onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return InkWell(
+      onTap: onTap,
+      child: Container(
+        color: active ? scheme.primaryContainer.withValues(alpha: 0.5) : null,
+        padding: EdgeInsets.fromLTRB(12.0 + depth * 16, 0, 0, 0),
+        height: 40,
+        child: Row(
+          children: [
+            Icon(node.isDir ? (open ? Icons.folder_open_rounded : Icons.folder_rounded) : Icons.description_outlined, size: 20, color: node.isDir ? scheme.primary : scheme.onSurfaceVariant),
+            const SizedBox(width: 8),
+            Expanded(child: Text('${node.name}${dirty ? ' *' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis)),
+            PopupMenuButton<String>(
+              icon: const Icon(Icons.more_vert_rounded, size: 18),
+              onSelected: onAction,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'file', child: Text('New file')),
+                PopupMenuItem(value: 'folder', child: Text('New folder')),
+                PopupMenuItem(value: 'rename', child: Text('Rename')),
+                PopupMenuItem(value: 'delete', child: Text('Move to Trash')),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SearchSheet extends StatefulWidget {
+  const _SearchSheet({required this.root});
+
+  final String root;
+
+  @override
+  State<_SearchSheet> createState() => _SearchSheetState();
+}
+
+class _SearchSheetState extends State<_SearchSheet> {
+  final _c = TextEditingController();
+  List<SearchHit> _hits = const [];
+  bool _busy = false;
+  bool _done = false;
+  int _gen = 0;
+
+  @override
+  void dispose() {
+    _gen++; // cancels a running search
+    _c.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run() async {
+    final gen = ++_gen;
+    setState(() {
+      _busy = true;
+      _done = false;
+    });
+    final hits = await searchProject(widget.root, _c.text, cancelled: () => gen != _gen);
+    if (!mounted || gen != _gen) return;
+    setState(() {
+      _hits = hits;
+      _busy = false;
+      _done = true;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottom),
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.7,
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: TextField(
+                controller: _c,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                decoration: InputDecoration(hintText: 'Search text in all project files', prefixIcon: const Icon(Icons.search_rounded), suffixIcon: _busy ? const Padding(padding: EdgeInsets.all(12), child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))) : null),
+                onSubmitted: (_) => _run(),
+              ),
+            ),
+            if (_done) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text(_hits.isEmpty ? 'No results' : '${_hits.length} result(s)${_hits.length >= 200 ? ' (first 200)' : ''}')),
+            Expanded(
+              child: ListView.builder(
+                itemCount: _hits.length,
+                itemBuilder: (ctx, i) {
+                  final h = _hits[i];
+                  return ListTile(
+                    dense: true,
+                    title: Text(h.text, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text('${p.relative(h.path, from: widget.root)}:${h.line}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                    onTap: () => Navigator.pop(context, h),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

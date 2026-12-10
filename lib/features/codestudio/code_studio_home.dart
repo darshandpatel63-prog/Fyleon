@@ -2,7 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../ads/native_ad_tile.dart';
+import '../../shared/widgets/animations.dart';
+import '../ads/ad_service.dart';
 import '../files/presentation/file_actions.dart';
+import 'core/project_store.dart';
+import 'core/project_tree.dart';
+import 'folder_picker_screen.dart';
+import 'workspace_screen.dart';
 
 /// One line of the Code Studio status list.
 class StudioItem {
@@ -20,7 +26,7 @@ const studioItems = <StudioItem>[
   StudioItem('Code editor', 'Syntax colours, line numbers, undo/redo, find & replace, Problems panel', true),
   StudioItem('Web preview', 'HTML / CSS / JS / Markdown / SVG in phone, tablet, desktop view', true),
   StudioItem('Open any code file', 'From the file manager or the picker', true),
-  StudioItem('Projects & many tabs', 'Open a folder as a project, several files at once', false),
+  StudioItem('Projects & many tabs', 'Open a folder as a project, explorer, up to 8 files in tabs, search in project', true),
   StudioItem('ZIP workspace', 'Edit files inside a ZIP without extracting', false),
   StudioItem('Git & GitHub', 'Clone, commit, push, backup to your own repository', false),
   StudioItem('GitHub Actions', 'See runs and logs, start a workflow, download results', false),
@@ -34,8 +40,26 @@ const studioItems = <StudioItem>[
 class CodeStudioHome extends ConsumerWidget {
   const CodeStudioHome({super.key});
 
+  Future<void> _openProject(BuildContext context, WidgetRef ref, String path) async {
+    if (!isProjectFolder(path)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('This folder no longer exists.')));
+      ref.read(recentProjectsProvider.notifier).remove(path);
+      return;
+    }
+    final ads = ref.read(adServiceProvider);
+    await Navigator.of(context).push(fadeSlideRoute(WorkspaceScreen(root: path)));
+    ads.onFileClosed(); // interstitial (capped) only AFTER the workspace is closed
+  }
+
+  Future<void> _chooseProject(BuildContext context, WidgetRef ref) async {
+    final path = await Navigator.of(context).push<String>(fadeSlideRoute(const FolderPickerScreen()));
+    if (path == null || !context.mounted) return;
+    await _openProject(context, ref, path);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final recent = ref.watch(recentProjectsProvider);
     final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Code Studio')),
@@ -56,14 +80,34 @@ class CodeStudioHome extends ConsumerWidget {
                   const SizedBox(height: 6),
                   const Text('Everything runs on your device. Nothing is sent anywhere unless you connect your own account.'),
                   const SizedBox(height: 14),
-                  FilledButton.icon(
-                    onPressed: () => pickAndOpenFile(context, ref),
-                    icon: const Icon(Icons.file_open_rounded),
-                    label: const Text('Open a code file'),
-                  ),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    FilledButton.icon(
+                      onPressed: () => _chooseProject(context, ref),
+                      icon: const Icon(Icons.folder_open_rounded),
+                      label: const Text('Open project folder'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => pickAndOpenFile(context, ref),
+                      icon: const Icon(Icons.file_open_rounded),
+                      label: const Text('Open one file'),
+                    ),
+                  ]),
                 ],
               ),
             ),
+            if (recent.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text('Recent projects', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+              for (final path in recent)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.folder_rounded),
+                  title: Text(projectNameOf(path), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text(path, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  trailing: IconButton(tooltip: 'Remove from list', icon: const Icon(Icons.close_rounded), onPressed: () => ref.read(recentProjectsProvider.notifier).remove(path)),
+                  onTap: () => _openProject(context, ref, path),
+                ),
+            ],
             const SizedBox(height: 12),
             const NativeAdTile(),
             const SizedBox(height: 8),

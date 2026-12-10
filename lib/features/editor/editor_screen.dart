@@ -21,9 +21,15 @@ import 'highlighting_controller.dart';
 /// comment toggle, indent / outdent, go to line, word + snippet suggestions, color swatches,
 /// a Problems panel (live checks), symbol bar, auto indent and web preview.
 class EditorScreen extends StatefulWidget {
-  const EditorScreen({super.key, required this.path});
+  const EditorScreen({super.key, required this.path, this.embedded = false, this.onDirtyChanged});
 
   final String path;
+
+  /// Code Studio: the editor lives inside a project tab. No back arrow, and leaving is handled by the workspace.
+  final bool embedded;
+
+  /// Tells the workspace when this file has (or no longer has) unsaved changes.
+  final ValueChanged<bool>? onDirtyChanged;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -152,7 +158,9 @@ class _EditorScreenState extends State<EditorScreen> {
       _scheduleLint();
     }
     _updateCaretTools();
-    setState(() => _dirty = c.text != _saved);
+    final nowDirty = c.text != _saved;
+    if (nowDirty != _dirty) widget.onDirtyChanged?.call(nowDirty);
+    setState(() => _dirty = nowDirty);
   }
 
   /// Suggestions and color chips for the line the caret is on.
@@ -206,6 +214,7 @@ class _EditorScreenState extends State<EditorScreen> {
       _saved = c.text;
       if (mounted) {
         setState(() => _dirty = false);
+        widget.onDirtyChanged?.call(false);
         _toast('Saved');
       }
       return true;
@@ -418,7 +427,7 @@ class _EditorScreenState extends State<EditorScreen> {
     final errors = _problems.where((e) => e.error).length;
 
     return PopScope(
-      canPop: !_dirty,
+      canPop: !_dirty || widget.embedded,
       onPopInvokedWithResult: (didPop, result) async {
         if (didPop) return;
         final nav = Navigator.of(context);
@@ -427,6 +436,7 @@ class _EditorScreenState extends State<EditorScreen> {
       },
       child: Scaffold(
         appBar: AppBar(
+          automaticallyImplyLeading: !widget.embedded,
           title: Text('${p.basename(widget.path)}${_dirty ? ' *' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: [
             if (_controller != null) ...[
