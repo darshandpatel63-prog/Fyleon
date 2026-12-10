@@ -33,6 +33,7 @@ const studioItems = <StudioItem>[
   StudioItem('Split view, shortcuts, cursor pad', 'Two files side by side (wide screens), Ctrl/Cmd shortcuts, drag pad, bracket jump', true),
   StudioItem('Big files', 'Up to 4 MB open view-only; live checks off above 300 KB', true),
   StudioItem('Preview Studio', 'Whole-site preview (pages, links, /absolute paths), console with errors, auto reload, live preview beside the editor (wide screens)', true),
+  StudioItem('Bug reporter', 'Project-wide problem list (JSON, brackets, HTML, Python, YAML, conflict markers, missing linked files), badges in the explorer, tap to jump to the line', true),
   StudioItem('ZIP workspace', 'Edit files inside a ZIP without extracting; safe save with backup; save as new ZIP; extract', true),
   StudioItem('Git & GitHub', 'Clone, commit, push, backup to your own repository', false),
   StudioItem('GitHub Actions', 'See runs and logs, start a workflow, download results', false),

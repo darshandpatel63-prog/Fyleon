@@ -29,7 +29,7 @@ import 'local_history.dart';
 const editorViewLimitBytes = 4 * 1024 * 1024;
 
 class EditorScreen extends StatefulWidget {
-  const EditorScreen({super.key, required this.path, this.embedded = false, this.onDirtyChanged, this.previewRoot});
+  const EditorScreen({super.key, required this.path, this.embedded = false, this.onDirtyChanged, this.previewRoot, this.goToLine, this.goToToken = 0});
 
   final String path;
 
@@ -41,6 +41,10 @@ class EditorScreen extends StatefulWidget {
 
   /// Code Studio: project folder used as the web site root by the preview (other pages, /absolute links, live reload).
   final String? previewRoot;
+
+  /// Jump to this line (1-based) when the file is ready. Change [goToToken] to jump again in an already open editor.
+  final int? goToLine;
+  final int goToToken;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
@@ -107,6 +111,20 @@ class _EditorScreenState extends State<EditorScreen> {
     super.dispose();
   }
 
+  void _jumpAfterBuild() {
+    final line = widget.goToLine;
+    if (line == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _controller != null) _jumpToLine(line.clamp(1, _lineCount), 1);
+    });
+  }
+
+  @override
+  void didUpdateWidget(EditorScreen old) {
+    super.didUpdateWidget(old);
+    if (widget.goToToken != old.goToToken && widget.goToLine != null && _controller != null) _jumpAfterBuild();
+  }
+
   Future<void> _load() async {
     try {
       final file = File(widget.path);
@@ -140,6 +158,7 @@ class _EditorScreenState extends State<EditorScreen> {
       });
       _recount();
       _runLint();
+      _jumpAfterBuild();
     } catch (e) {
       setState(() {
         _loading = false;

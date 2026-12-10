@@ -12,6 +12,8 @@ import '../../../shared/widgets/animations.dart';
 import '../../editor/editor_screen.dart';
 import '../../files/domain/file_item.dart';
 import '../../files/presentation/file_actions.dart';
+import '../bugs/problems_screen.dart';
+import '../bugs/project_scan.dart';
 import '../core/project_tree.dart';
 import 'zip_workspace.dart';
 
@@ -98,7 +100,18 @@ class _ZipWorkspaceScreenState extends ConsumerState<ZipWorkspaceScreen> {
     return f;
   }
 
-  Future<void> _open(ZipNode n) async {
+  Future<void> _check() async {
+    final target = await Navigator.of(context).push<ProblemTarget>(fadeSlideRoute(ProblemsScreen(
+      title: 'Problems in ${p.basename(widget.path)}',
+      run: () async => scanZipWorkspace(_ws!),
+    )));
+    if (target == null || !mounted) return;
+    final bytes = _ws!.read(target.path);
+    if (bytes == null) return;
+    await _open(ZipNode(name: p.posix.basename(target.path), path: target.path, isDir: false, size: bytes.length, change: ZipChange.none), line: target.line);
+  }
+
+  Future<void> _open(ZipNode n, {int? line}) async {
     final ws = _ws!;
     if (n.isDir) {
       setState(() => _cwd = n.path);
@@ -110,7 +123,7 @@ class _ZipWorkspaceScreenState extends ConsumerState<ZipWorkspaceScreen> {
     await tmp.writeAsBytes(bytes);
     if (!mounted) return;
     if (isEditableName(n.name) && bytes.length <= 1536 * 1024) {
-      await Navigator.of(context).push(fadeSlideRoute(EditorScreen(path: tmp.path)));
+      await Navigator.of(context).push(fadeSlideRoute(EditorScreen(path: tmp.path, goToLine: line)));
       if (!mounted) return;
       final after = await tmp.readAsBytes();
       if (!listEquals(after, bytes)) {
@@ -321,6 +334,7 @@ class _ZipWorkspaceScreenState extends ConsumerState<ZipWorkspaceScreen> {
         appBar: AppBar(
           title: Text(p.basename(widget.path), maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: [
+            if (ws != null) IconButton(tooltip: 'Check for problems', icon: const Icon(Icons.bug_report_outlined), onPressed: _check),
             if (ws != null) IconButton(tooltip: 'Save', icon: Icon(Icons.save_rounded, color: changed ? Theme.of(context).colorScheme.primary : null), onPressed: _busy ? null : _saveFlow),
           ],
         ),

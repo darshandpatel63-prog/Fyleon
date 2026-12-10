@@ -47,7 +47,7 @@ Android + desktop together: UI is adaptive (phone = bottom sheets, extra key row
 | CS2 | Editor upgrade: extra key row, cursor/selection gestures, split view, desktop shortcuts, big-file mode, local history/diff, bracket match, code folding where possible | [x] session 39-40 (not compiled): history/diff, cursor pad + key row, shortcuts, split view, bracket jump, big-file mode. NOT done: code folding |
 | CS3 | Preview Studio: multi-page sites, console + error capture, hot reload on save, framework levels (static first) | [x] session 41 (not compiled). Levels: static + SPA output yes, Node dev servers no |
 | CS4 | ZIP virtual workspace: browse/edit/preview/bug-scan without extracting; save dialog = same ZIP / new ZIP / extract; temp-file + verify + atomic replace, optional protected backup | [x] session 42 (not compiled). Bug-scan inside ZIP comes with CS5 |
-| CS5 | Bug Reporter: per-file badge + project Problems panel (JSON, HTML/CSS/JS, YAML incl. Forge schema, Python/Dart via simple checks; external analyzers only if installed) | |
+| CS5 | Bug Reporter: per-file badge + project Problems panel (JSON, HTML/CSS/JS, YAML incl. Forge schema, Python/Dart via simple checks; external analyzers only if installed) | [x] session 43 (not compiled). Forge schema check comes with CS9 |
 | CS6 | Secure store + GitHub connect (OAuth device flow, least-privilege scopes, token in Keystore/Keychain, disconnect/revoke guide) | |
 | CS7 | Git + GitHub core: clone/status/diff/commit/push/pull, conflict detection (never silent overwrite), backup to own repo with preview of exactly what is uploaded, backup history + restore | |
 | CS8 | **GitHub Actions** integration (section 7) | |
@@ -146,7 +146,7 @@ Format: ID | requirement | Android | Desktop | target | status.
 - CS-ZIP-01 ZIP list/extract | yes | yes | local | **done (viewer)**
 - CS-ZIP-02 ZIP workspace edit + safe save | yes | yes | local | **done (code, not compiled)**
 - CS-BUG-01 per-file Problems | yes | yes | local | **done (JSON/brackets/HTML/Python indent)**
-- CS-BUG-02 project-wide reporter | yes | yes | local | todo
+- CS-BUG-02 project-wide reporter | yes | yes | local | **done (code, not compiled)**
 - CS-TERM-01..03 terminal levels | partly | yes | local/remote | todo
 - CS-GIT-01..05 local git, commit, push, conflicts | yes | yes | local+GitHub | todo
 - CS-GH-01..20 GitHub Actions items of section 7 | yes | yes | GitHub | todo

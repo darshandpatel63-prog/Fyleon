@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -12,6 +13,8 @@ import '../files/domain/file_item.dart';
 import '../files/presentation/file_actions.dart';
 import '../../shared/widgets/animations.dart';
 import 'zipws/zip_workspace_screen.dart';
+import 'bugs/problems_screen.dart';
+import 'bugs/project_scan.dart';
 import 'core/open_tabs.dart';
 import 'core/project_search.dart';
 import 'core/project_store.dart';
@@ -43,6 +46,11 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
 
   /// Wide screens: the saved page of the active HTML/Markdown/SVG file is shown beside the editor and reloads itself after every save.
   bool _livePreview = false;
+
+  /// Last bug check (badges in the explorer) and the line the editor of each tab should jump to.
+  ProjectReport? _report;
+  final _goTo = <String, ({int line, int token})>{};
+  int _jumpToken = 0;
 
   String? get _effectiveSplit {
     final s = _splitPath;
@@ -121,6 +129,42 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
     await openFile(context, ref, item);
   }
 
+  /// Opens a file from the report and jumps to the line.
+  Future<void> _openAt(String path, int line) async {
+    final size = File(path).existsSync() ? File(path).lengthSync() : 0;
+    await _openNode(ProjectNode(path: path, name: p.basename(path), isDir: false, size: size));
+    if (!_tabs.paths.contains(path)) return;
+    setState(() => _goTo[path] = (line: line, token: ++_jumpToken));
+  }
+
+  Future<void> _bugCheck() async {
+    final target = await Navigator.of(context).push<ProblemTarget>(fadeSlideRoute(ProblemsScreen(
+      title: 'Problems in ${projectNameOf(widget.root)}',
+      run: () => compute(scanProjectOnDisk, widget.root),
+      onReport: (r) {
+        if (mounted) setState(() => _report = r);
+      },
+    )));
+    if (target == null || !mounted) return;
+    await _openAt(p.join(widget.root, target.path), target.line);
+  }
+
+  /// (errors, warnings) of a file, or of everything inside a folder, from the last bug check.
+  (int, int) _badge(ProjectNode n) {
+    final r = _report;
+    if (r == null) return (0, 0);
+    final rel = p.relative(n.path, from: widget.root).replaceAll('\\', '/');
+    var e = 0;
+    var w = 0;
+    for (final f in r.files) {
+      if (f.path == rel || (n.isDir && f.path.startsWith('$rel/'))) {
+        e += f.errors;
+        w += f.warnings;
+      }
+    }
+    return (e, w);
+  }
+
   Future<void> _closeTab(String path) async {
     if (_dirty.contains(path)) {
       final ok = await _confirm('Close without saving?', '${p.basename(path)} has unsaved changes. Use the Save button first, or discard them.', 'Discard');
@@ -128,6 +172,7 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
     }
     setState(() {
       _dirty.remove(path);
+      _goTo.remove(path);
       _tabs.close(path);
     });
   }
@@ -263,6 +308,7 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
           open: open,
           active: n.path == _tabs.activePath,
           dirty: _dirty.contains(n.path),
+          badge: _badge(n),
           onTap: () {
             _openNode(n);
             if (!n.isDir) _scaffoldKey.currentState?.closeDrawer();
@@ -409,6 +455,8 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
                           path: path,
                           embedded: true,
                           previewRoot: widget.root,
+                          goToLine: _goTo[path]?.line,
+                          goToToken: _goTo[path]?.token ?? 0,
                           onDirtyChanged: (d) => setState(() => d ? _dirty.add(path) : _dirty.remove(path)),
                         ),
                       ),
@@ -448,6 +496,7 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
         appBar: AppBar(
           title: Text(projectNameOf(widget.root), maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: [
+            IconButton(tooltip: 'Check project for problems', icon: const Icon(Icons.bug_report_outlined), onPressed: _bugCheck),
             if (_canPreviewActive) IconButton(tooltip: 'Preview (saved file)', icon: const Icon(Icons.play_circle_outline_rounded), onPressed: _previewActive),
             IconButton(tooltip: 'Search in project', icon: const Icon(Icons.search_rounded), onPressed: _search),
             IconButton(tooltip: 'Refresh', icon: const Icon(Icons.refresh_rounded), onPressed: _refreshAll),
@@ -465,13 +514,14 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
 }
 
 class _NodeRow extends StatelessWidget {
-  const _NodeRow({required this.node, required this.depth, required this.open, required this.active, required this.dirty, required this.onTap, required this.onAction});
+  const _NodeRow({required this.node, required this.depth, required this.open, required this.active, required this.dirty, required this.badge, required this.onTap, required this.onAction});
 
   final ProjectNode node;
   final int depth;
   final bool open;
   final bool active;
   final bool dirty;
+  final (int, int) badge;
   final VoidCallback onTap;
   final ValueChanged<String> onAction;
 
@@ -489,6 +539,14 @@ class _NodeRow extends StatelessWidget {
             Icon(node.isDir ? (open ? Icons.folder_open_rounded : Icons.folder_rounded) : Icons.description_outlined, size: 20, color: node.isDir ? scheme.primary : scheme.onSurfaceVariant),
             const SizedBox(width: 8),
             Expanded(child: Text('${node.name}${dirty ? ' *' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis)),
+            if (badge.$1 > 0 || badge.$2 > 0)
+              Padding(
+                padding: const EdgeInsets.only(right: 2),
+                child: Text(
+                  badge.$1 > 0 ? '${badge.$1}' : '${badge.$2}',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: badge.$1 > 0 ? scheme.error : Colors.orange),
+                ),
+              ),
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert_rounded, size: 18),
               onSelected: onAction,

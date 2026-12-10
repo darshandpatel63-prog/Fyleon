@@ -59,6 +59,15 @@ Tests: `test/session42_test.dart` (real files on disk). RISK to check first in t
 Honest limits: only .zip (not APK/AAB/JAR: editing would break signatures); whole ZIP is held in memory (limits above); entry timestamps and file permissions of unchanged entries are not preserved (re-encoded); image/binary entries open in a read-only viewer; backup is always made when updating the same ZIP; encrypted ZIPs are not supported.
 Next: CS5 (Bug Reporter) or owner's build feedback.
 
+## Session 43: CS5 Bug Reporter - code written, NOT compiled
+Done: `codestudio/bugs/project_scan.dart` (pure: `lintFile` = existing `lintText` + merge-conflict markers + YAML (tabs, duplicate keys, GitHub workflow needs on/jobs) + broken local links in HTML/CSS (warning);
+`scanTexts`, `scanProjectOnDisk` (use with compute; skips ignored folders, binary, files > 400 KB, max 2000 files), `scanZipWorkspace` (checks the UNSAVED state of a ZIP)),
+`bugs/problems_screen.dart` (report, errors-only filter, tap = open at the line). Workspace: bug icon in app bar, error/warning count badge per file and folder in the explorer (from the last check), tap opens the file and jumps to the line.
+ZIP workspace: bug icon checks the ZIP content. Editor: new `goToLine` / `goToToken` params.
+Tests `test/session43_test.dart` (YAML, links, conflict markers, report order, real folder scan, ZIP scan; expectations reasoned by hand, not run).
+Honest limits: these are simple text checks, not compilers/analyzers (no Dart/JS/Java type checking). External analyzers (dart analyze, eslint) only once a terminal/runtime exists (CS11). Badges are from the last check and do not update while typing. Broken-link check ignores template syntax and SPA routes may give false warnings.
+Next: owner build log for CS1-CS5, then CS6 (secure store + GitHub connect).
+
 ## Rules for the next session
 0. **Owner wants BIG updates**: several features per session, not one small thing (he has worked on this project for many days). Group 5-7 related items, build them all, then one ZIP. Quality rule stays: re-read the new code against real repo symbols before zipping.
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
