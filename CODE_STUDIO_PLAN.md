@@ -48,7 +48,7 @@ Android + desktop together: UI is adaptive (phone = bottom sheets, extra key row
 | CS3 | Preview Studio: multi-page sites, console + error capture, hot reload on save, framework levels (static first) | [x] session 41 (not compiled). Levels: static + SPA output yes, Node dev servers no |
 | CS4 | ZIP virtual workspace: browse/edit/preview/bug-scan without extracting; save dialog = same ZIP / new ZIP / extract; temp-file + verify + atomic replace, optional protected backup | [x] session 42 (not compiled). Bug-scan inside ZIP comes with CS5 |
 | CS5 | Bug Reporter: per-file badge + project Problems panel (JSON, HTML/CSS/JS, YAML incl. Forge schema, Python/Dart via simple checks; external analyzers only if installed) | [x] session 43 (not compiled). Forge schema check comes with CS9 |
-| CS6 | Secure store + GitHub connect (OAuth device flow, least-privilege scopes, token in Keystore/Keychain, disconnect/revoke guide) | |
+| CS6 | Secure store + GitHub connect (OAuth device flow, least-privilege scopes, token in Keystore/Keychain, disconnect/revoke guide) | [x] session 44 (not compiled; needs owner's OAuth App Client ID) |
 | CS7 | Git + GitHub core: clone/status/diff/commit/push/pull, conflict detection (never silent overwrite), backup to own repo with preview of exactly what is uploaded, backup history + restore | |
 | CS8 | **GitHub Actions** integration (section 7) | |
 | CS9 | **Fyleon Forge** engine v1 (section 4): schema, validator, runner for built-in steps, run monitor | |
@@ -158,7 +158,7 @@ Format: ID | requirement | Android | Desktop | target | status.
 - CS-ADS-02 large native + video | yes | n/a | n/a | **done (code, not compiled)**
 - CS-UI-01 Features page + Code Studio entry | yes | yes | n/a | **done (code, not compiled)**
 - CS-CI-01 build version input | yes | n/a | GitHub | **done (script tested, workflow not run yet)**
-- CS-SEC-01 secret store, masked logs, confirmations | yes | yes | both | todo
+- CS-SEC-01 secret store, masked logs, confirmations | yes | yes | both | partly: secret store + redaction + GitHub confirmations done (not compiled); Forge secrets todo
 - CS-LAZY-01 nothing starts at launch | yes | yes | both | rule for every phase
 - CS-AI-01 optional local AI (off) | later | later | local | todo
 - CS-EXT-01 extensions/themes | later | later | local | todo

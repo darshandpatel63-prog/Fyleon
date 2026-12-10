@@ -9,6 +9,8 @@ import '../files/presentation/file_actions.dart';
 import 'core/project_store.dart';
 import 'core/project_tree.dart';
 import 'folder_picker_screen.dart';
+import 'github/github_connect_screen.dart';
+import 'github/github_connection.dart';
 import 'zipws/zip_workspace_screen.dart';
 import 'workspace_screen.dart';
 
@@ -35,6 +37,7 @@ const studioItems = <StudioItem>[
   StudioItem('Preview Studio', 'Whole-site preview (pages, links, /absolute paths), console with errors, auto reload, live preview beside the editor (wide screens)', true),
   StudioItem('Bug reporter', 'Project-wide problem list (JSON, brackets, HTML, Python, YAML, conflict markers, missing linked files), badges in the explorer, tap to jump to the line', true),
   StudioItem('ZIP workspace', 'Edit files inside a ZIP without extracting; safe save with backup; save as new ZIP; extract', true),
+  StudioItem('GitHub connection', 'Sign in with a code (no password), permissions explained first, token in secure storage, disconnect + revoke guide', true),
   StudioItem('Git & GitHub', 'Clone, commit, push, backup to your own repository', false),
   StudioItem('GitHub Actions', 'See runs and logs, start a workflow, download results', false),
   StudioItem('Fyleon Forge', 'Our own local workflows (.fyleon/forge/workflows/*.forge.yml)', false),
@@ -108,6 +111,11 @@ class CodeStudioHome extends ConsumerWidget {
                       onPressed: () => _chooseProject(context, ref),
                       icon: const Icon(Icons.folder_open_rounded),
                       label: const Text('Open project folder'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: () => Navigator.of(context).push(fadeSlideRoute(const GitHubConnectScreen())),
+                      icon: const Icon(Icons.hub_rounded),
+                      label: Text(ref.watch(githubConnectionProvider).status == GitHubStatus.connected ? 'GitHub: ${ref.watch(githubConnectionProvider).login}' : 'Connect GitHub'),
                     ),
                     OutlinedButton.icon(
                       onPressed: () => _openZip(context),

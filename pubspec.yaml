@@ -39,6 +39,9 @@ dependencies:
   geolocator: ">=13.0.0 <15.0.0" # GPS position
   geocoding: ">=3.0.0 <5.0.0" # coordinates -> address (the phone's own geocoder)
   sensors_plus: ">=6.0.0 <8.0.0" # compass + level
+  # Session 44: Code Studio GitHub connection
+  flutter_secure_storage: ">=9.2.2 <11.0.0" # login token in Android Keystore / iOS Keychain
+  url_launcher: ">=6.3.0 <7.0.0" # open github.com/login/device in the browser
   # Session 25: Voice Recorder
   record: ">=5.1.2 <7.0.0" # microphone recording (MediaRecorder / AudioRecord on Android)
 

@@ -100,3 +100,13 @@ READ_EXTERNAL_STORAGE (<= Android 12). Play restricts all-files access; a declar
 - Voice clean-up (session 33) runs fully on the phone (no network, no cloud AI); previews are written to the cache folder `fyleon_preview` and deleted at the next preview.
 
 - Background music mix (session 35): the chosen music file is only read; its decoded copy lives next to the output as `<name>.bed` and is deleted when the save ends, is cancelled or fails.
+
+
+## Code Studio: GitHub connection and secret store (session 44)
+- Sign-in uses GitHub **device flow**: the app shows a code, the user approves on github.com. No password and no client secret ever enter the app or the repo. Only the OAuth App **Client ID** (public) goes into `config/github.json`.
+- The access token is stored ONLY with `flutter_secure_storage` (Android Keystore / iOS Keychain) under key `github_token`. Never in SharedPreferences, files, workflows, logs or error messages (`redactSecrets()` strips token patterns). SharedPreferences keeps only the public login name and scope list.
+- Permissions are chosen by the user from plain-language presets BEFORE authorizing (`githubAccessPresets`): identity only / public repos / all repos / repos + workflow files. Least privilege first.
+- Network use: only `https://github.com` and `https://api.github.com` (enforced in `IoGitHubHttp`), and only after the user taps Connect / Check. Nothing at app start.
+- Expired or revoked token (HTTP 401): token and login are deleted locally and the user is asked to connect again.
+- Disconnect deletes the token from the device. Revoking it on GitHub itself needs the user to open github.com > Settings > Applications (an OAuth App token cannot be revoked from the app without the client secret, which must never be shipped).
+- Known limit: classic OAuth scopes are broad (`repo` covers all repositories). Fine-grained access needs a GitHub App (later option).

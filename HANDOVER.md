@@ -68,6 +68,16 @@ Tests `test/session43_test.dart` (YAML, links, conflict markers, report order, r
 Honest limits: these are simple text checks, not compilers/analyzers (no Dart/JS/Java type checking). External analyzers (dart analyze, eslint) only once a terminal/runtime exists (CS11). Badges are from the last check and do not update while typing. Broken-link check ignores template syntax and SPA routes may give false warnings.
 Next: owner build log for CS1-CS5, then CS6 (secure store + GitHub connect).
 
+## Session 44: CS6 secure store + GitHub connect - code written, NOT compiled
+Done: `core/security/secret_store.dart` (SecretStore, PlatformSecretStore = flutter_secure_storage, MemorySecretStore for tests, `redactSecrets`),
+`codestudio/github/github_http.dart` (HTTPS only to github.com / api.github.com, timeouts), `github_auth.dart` (device flow client, permission presets, `fetchGitHubUser`, token helpers),
+`github_connection.dart` (Riverpod notifier: connect / cancel / verify / disconnect; local data only at start), `github_connect_screen.dart` (setup help, permission choice, code screen, connected view, disconnect + revoke guide), `config/github.json` (Client ID field, empty).
+Code Studio home: "Connect GitHub" button. New dependencies in pubspec.yaml: `flutter_secure_storage`, `url_launcher` (pubspec.lock not regenerated here; CI `pub get` must resolve them - if it fails, check these two first).
+Tests `test/session44_test.dart` (fake HTTP: device flow, slow_down timing, expiry/cancel, 401 handling, host allow-list, token redaction, token only in secure store, revoked-token cleanup).
+OWNER TODO to make it work: create a GitHub OAuth App (github.com > Settings > Developer settings > OAuth Apps), tick "Enable Device Flow", paste the Client ID into `config/github.json`, rebuild. Without it the screen shows these steps.
+Honest limits: classic OAuth scopes only (repo = all repos); revoking on GitHub is manual (guide shown); real GitHub calls could not be tested in the chat; secure storage and url_launcher need a device test.
+Next: CS7 (git + GitHub core: repo list, backup with preview, conflicts) once the owner confirms the build of CS1-CS6.
+
 ## Rules for the next session
 0. **Owner wants BIG updates**: several features per session, not one small thing (he has worked on this project for many days). Group 5-7 related items, build them all, then one ZIP. Quality rule stays: re-read the new code against real repo symbols before zipping.
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
