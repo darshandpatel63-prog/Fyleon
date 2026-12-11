@@ -7,6 +7,7 @@ import 'github_auth.dart';
 import 'github_auth_manager.dart';
 import 'github_credentials.dart';
 import 'github_http.dart';
+import 'github_repos.dart';
 
 final secretStoreProvider = Provider<SecretStore>((ref) => PlatformSecretStore());
 final githubHttpProvider = Provider<GitHubHttp>((ref) => IoGitHubHttp());
@@ -25,6 +26,8 @@ final githubAuthManagerProvider = Provider<GitHubAuthManager>((ref) => GitHubAut
 
 /// The one door to api.github.com for every Code Studio feature (repositories, Actions, pull requests ...).
 final githubApiProvider = Provider<GitHubApi>((ref) => GitHubApi(ref.read(githubAuthManagerProvider), ref.read(githubHttpProvider)));
+
+final githubReposProvider = Provider<GitHubRepos>((ref) => GitHubRepos(ref.read(githubApiProvider)));
 
 enum GitHubStatus { disconnected, connecting, connected, needsReconnect }
 

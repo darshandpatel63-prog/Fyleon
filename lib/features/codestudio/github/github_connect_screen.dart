@@ -5,7 +5,9 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'github_api.dart';
 import 'github_auth.dart';
+import '../../../shared/widgets/animations.dart';
 import 'github_connection.dart';
+import 'github_repos_screen.dart';
 
 /// What the app's permissions allow, in plain words (permission name -> what it means for the user).
 const githubPermissionHelp = <String, String>{
@@ -15,7 +17,9 @@ const githubPermissionHelp = <String, String>{
   'workflows': 'Create and change files in .github/workflows/',
   'pull_requests': 'Read and create pull requests, comment, merge',
   'issues': 'Read and create issues, comment, labels',
-  'administration': 'Create and rename repositories, change visibility (deleting is never done by Fyleon)',
+  'administration': 'Rename repositories, change visibility and settings (deleting is never done by Fyleon)',
+  'repository_creation': 'Create new repositories',
+  'installation_repositories': 'Add or remove repositories in the Fyleon installation',
   'checks': 'See check results',
   'statuses': 'See commit statuses',
   'deployments': 'See deployments',
@@ -122,6 +126,10 @@ class _GitHubConnectScreenState extends ConsumerState<GitHubConnectScreen> {
             const Text('Fyleon can only use repositories you give it. Install it on your GitHub account and choose "All repositories" or only the ones you select.'),
             const SizedBox(height: 8),
             FilledButton.icon(onPressed: () => _open(_config.installUrl), icon: const Icon(Icons.add_circle_outline_rounded), label: const Text('Install Fyleon on GitHub')),
+          ],
+          if (s.installations.isNotEmpty) ...[
+            FilledButton.icon(onPressed: () => Navigator.of(context).push(fadeSlideRoute(const GitHubReposScreen())), icon: const Icon(Icons.folder_copy_rounded), label: const Text('My repositories')),
+            const SizedBox(height: 8),
           ],
           for (final i in s.installations) _installationCard(i),
           if (s.installations.isNotEmpty) TextButton(onPressed: () => _open(_config.installUrl), child: const Text('Install on another account or organization')),

@@ -43,7 +43,8 @@ DangerLevel classifyOperation(String method, String path, [Object? json]) {
   }
   if (m == 'PUT' && s[0] == 'repos' && s.length >= 6 && s[3] == 'pulls' && s[5] == 'merge') return DangerLevel.confirm;
   if (m == 'PUT' && s[0] == 'repos' && s.length >= 5 && s[3] == 'collaborators') return DangerLevel.confirm;
-  if (m == 'PATCH' && s[0] == 'repos' && s.length >= 3 && s.contains('git') && s.contains('refs')) return DangerLevel.confirm; // moving a branch (force)
+  // Moving a branch pointer: normal commits are fast-forward (force false) = safe; a FORCE update can erase commits = typed confirmation.
+  if (m == 'PATCH' && s[0] == 'repos' && s.length >= 3 && s.contains('git') && s.contains('refs') && json is Map && json['force'] == true) return DangerLevel.confirm;
   return DangerLevel.safe;
 }
 

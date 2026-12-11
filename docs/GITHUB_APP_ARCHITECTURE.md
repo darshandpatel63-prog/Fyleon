@@ -35,7 +35,8 @@ Known narrow risk: if the app is killed after GitHub has rotated the refresh tok
 | Workflows | read & write | create/update files under `.github/workflows/` | to verify |
 | Pull requests | read & write | list, create, review, comment, merge, close | to verify |
 | Issues | read & write | issues, comments, labels, milestones | to verify |
-| Administration | read & write | create repository (docs: "Administration (write)" for org repos; personal-repo creation to be verified), rename, visibility, description/settings | org: docs; personal: **to verify** |
+| Repository creation | write | create repositories (new permission, GitHub changelog 2026-10-13; it appeared on the owner's real installation screen). Official text: the creating app is given access to the new repository. A community report says this may not hold for "generate from template" - Fyleon does not use templates and checks access after creating | owner's screen shows it granted; creation itself **to verify** |
+| Administration | read & write | (rename, visibility, settings) and, in older docs, create repository (docs: "Administration (write)" for org repos; personal-repo creation to be verified), rename, visibility, description/settings | org: docs; personal: **to verify** |
 | Checks | read | check runs of commits / PRs | to verify |
 | Commit statuses | read | statuses | to verify |
 | Deployments | read | deployment info | to verify |
@@ -93,6 +94,10 @@ Order change: Forge = CS11, Fyleon Actions = CS12, terminal = CS13, desktop = CS
 11. Install it on your own account: `https://github.com/apps/<slug>/installations/new` and choose **All repositories** or **Only select repositories**. Changing it later: github.com > Settings > Applications > Installed GitHub Apps > Configure.
 Owner note: the Fyleon Privacy Policy / Data Safety pages say "no account, no cloud". Code Studio's optional GitHub connection should be described there before this ships.
 
+## 8b. Permission note after the first real login (session 47)
+The owner's real installation screen listed: checks, issues, actions, contents, metadata, statuses, workflows, deployments, environments, pull_requests, administration and **repository_creation**. So the install worked, repository access was "only selected repositories", and GitHub shows a `repository_creation` permission that was not in the registration list above. Least-privilege option for the future: if rename/visibility are not needed, Administration could be dropped and only Repository creation kept (a permission change makes every user approve an update, so it is a conscious later decision).
+Also new (changelog 2026-10-13): `installation_repositories: write` lets an app add/remove repositories in an installation (organization-level API). Not requested now. Until then, with "Selected repositories", a repository created in Fyleon is visible at once only if GitHub grants the creator app access (official text); if not, Fyleon tells the user to add it in the installation settings (link shown).
+
 ## 9. Implementation checklist
 | Item | State |
 |---|---|
@@ -104,5 +109,7 @@ Owner note: the Fyleon Privacy Policy / Data Safety pages say "no account, no cl
 | Connect screen: installations, repository access, permissions in plain words, manage links | written, not compiled |
 | Tests `test/session44_test.dart` (41 cases: mocked GitHub + repository hygiene) | written, **not run** |
 | CS6-B: compile, run tests, register the App, real login, real refresh after 8 h, personal + org repo creation | **todo (needs owner + device)** |
-| CS7-CS10 features | todo |
+| CS7 repositories: list, create (personal + org), browse, read/write file, branches, history, one-commit upload with preview, download (written, mocked tests `test/session47_test.dart`, not run) | written, not compiled |
+| CS7 real-account checks: personal create, org create, commit, upload, conflict | **todo (owner + device)** |
+| CS8 Actions, CS9 PRs + Issues, CS10 Releases/checks | todo |
 Completion rule: CS6 is complete only after CS6-B passes.
