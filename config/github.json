@@ -1,5 +1,5 @@
 {
   "_readme": "Public settings of the Fyleon GitHub App. Both values are PUBLIC, not secrets. clientId = the 'Client ID' on the GitHub App settings page (starts with Iv). appSlug = the last part of https://github.com/apps/<slug>. NEVER put a client secret, private key, token or password here (Fyleon does not need any). See docs/SECURITY_SECRETS_SETUP.md.",
-  "clientId": "",
+  "clientId": "Ov23lil2XrBu0kLV5hp9",
   "appSlug": "fyleon"
 }
