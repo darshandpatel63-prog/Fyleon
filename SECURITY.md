@@ -102,11 +102,13 @@ READ_EXTERNAL_STORAGE (<= Android 12). Play restricts all-files access; a declar
 - Background music mix (session 35): the chosen music file is only read; its decoded copy lives next to the output as `<name>.bed` and is deleted when the save ends, is cancelled or fails.
 
 
-## Code Studio: GitHub connection and secret store (session 44)
-- Sign-in uses GitHub **device flow**: the app shows a code, the user approves on github.com. No password and no client secret ever enter the app or the repo. Only the OAuth App **Client ID** (public) goes into `config/github.json`.
-- The access token is stored ONLY with `flutter_secure_storage` (Android Keystore / iOS Keychain) under key `github_token`. Never in SharedPreferences, files, workflows, logs or error messages (`redactSecrets()` strips token patterns). SharedPreferences keeps only the public login name and scope list.
-- Permissions are chosen by the user from plain-language presets BEFORE authorizing (`githubAccessPresets`): identity only / public repos / all repos / repos + workflow files. Least privilege first.
-- Network use: only `https://github.com` and `https://api.github.com` (enforced in `IoGitHubHttp`), and only after the user taps Connect / Check. Nothing at app start.
-- Expired or revoked token (HTTP 401): token and login are deleted locally and the user is asked to connect again.
-- Disconnect deletes the token from the device. Revoking it on GitHub itself needs the user to open github.com > Settings > Applications (an OAuth App token cannot be revoked from the app without the client secret, which must never be shipped).
-- Known limit: classic OAuth scopes are broad (`repo` covers all repositories). Fine-grained access needs a GitHub App (later option).
+## Code Studio: GitHub connection and secret store (rewritten in session 46)
+Full design: docs/GITHUB_APP_ARCHITECTURE.md. Credential inventory and setup: docs/SECURITY_SECRETS_SETUP.md.
+- GitHub **App** + **Device Flow**. No password, no client secret, no private key, no backend and no callback URL exist in or behind the app. Only the public Client ID and slug are in `config/github.json`.
+- The login (access token + refresh token + expiry times) is ONE record in Android Keystore (`github_credentials_v2`, flutter_secure_storage). Never in SharedPreferences (only the login name), files, logs, ZIPs, backups or error texts (`redactSecrets()`).
+- Silent renewal: refresh 5 minutes before expiry, single-flight, rotation in one write, in-memory recovery if the write fails. "Connect again" only when GitHub really rejects the refresh token or it expired.
+- Network: only `https://github.com` and `https://api.github.com`, only after a user action or a feature that needs GitHub. No background service.
+- Writes are never retried blindly (timeout / 5xx -> `OutcomeUnknown`); 401 is retried once after a refresh.
+- Dangerous operations are enforced in the service layer: repository delete / transfer / org delete are blocked; branch, tag, release, file, merge, rename, visibility and collaborator changes need a typed confirmation.
+- Disconnect deletes the login from the device. Uninstalling the app on GitHub: github.com > Settings > Applications.
+- Limits: not compiled or tested against a real account yet (CS6-B). GitHub gives the same Administration permission for create and delete, so deletion safety is Fyleon's own rule, not GitHub's.

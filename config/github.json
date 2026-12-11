@@ -1,4 +1,5 @@
 {
-  "_readme": "Fyleon Code Studio > GitHub. Create an OAuth App at https://github.com/settings/developers (New OAuth App), tick 'Enable Device Flow', then paste its Client ID here. The Client ID is NOT a secret. NEVER put a client secret, token or password in this file. Leave empty = GitHub connection shows setup steps instead.",
-  "clientId": ""
+  "_readme": "Public settings of the Fyleon GitHub App. Both values are PUBLIC, not secrets. clientId = the 'Client ID' on the GitHub App settings page (starts with Iv). appSlug = the last part of https://github.com/apps/<slug>. NEVER put a client secret, private key, token or password here (Fyleon does not need any). See docs/SECURITY_SECRETS_SETUP.md.",
+  "clientId": "",
+  "appSlug": "fyleon"
 }

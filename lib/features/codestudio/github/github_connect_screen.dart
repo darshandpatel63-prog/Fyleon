@@ -3,8 +3,24 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'github_api.dart';
 import 'github_auth.dart';
 import 'github_connection.dart';
+
+/// What the app's permissions allow, in plain words (permission name -> what it means for the user).
+const githubPermissionHelp = <String, String>{
+  'metadata': 'See basic repository information',
+  'contents': 'Read and change files, commits, branches, tags and releases',
+  'actions': 'See and start GitHub Actions runs, read logs, download results',
+  'workflows': 'Create and change files in .github/workflows/',
+  'pull_requests': 'Read and create pull requests, comment, merge',
+  'issues': 'Read and create issues, comment, labels',
+  'administration': 'Create and rename repositories, change visibility (deleting is never done by Fyleon)',
+  'checks': 'See check results',
+  'statuses': 'See commit statuses',
+  'deployments': 'See deployments',
+  'environments': 'See environments',
+};
 
 /// Connect / check / disconnect GitHub. No banner ad here (account screen with sensitive actions).
 class GitHubConnectScreen extends ConsumerStatefulWidget {
@@ -15,14 +31,18 @@ class GitHubConnectScreen extends ConsumerStatefulWidget {
 }
 
 class _GitHubConnectScreenState extends ConsumerState<GitHubConnectScreen> {
-  String _accessId = 'private';
-  bool _configured = true;
+  GitHubConfig _config = const GitHubConfig(clientId: 'loading');
+  bool _loaded = false;
 
   @override
   void initState() {
     super.initState();
-    loadGitHubClientId().then((id) {
-      if (mounted) setState(() => _configured = id.isNotEmpty);
+    ref.read(githubConfigLoaderProvider)().then((c) {
+      if (!mounted) return;
+      setState(() {
+        _config = c;
+        _loaded = true;
+      });
     });
   }
 
@@ -39,7 +59,7 @@ class _GitHubConnectScreenState extends ConsumerState<GitHubConnectScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Disconnect GitHub?'),
-        content: const Text('The login is removed from this device. Your repositories are not changed.\n\nTo also cancel the permission on GitHub itself, open github.com > Settings > Applications and revoke Fyleon.'),
+        content: const Text('The login is removed from this device. Your repositories are not changed.\n\nTo also remove the permission on GitHub itself, open github.com > Settings > Applications > Installed GitHub Apps and uninstall or revoke Fyleon.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Disconnect')),
@@ -49,6 +69,25 @@ class _GitHubConnectScreenState extends ConsumerState<GitHubConnectScreen> {
     if (ok == true) await ref.read(githubConnectionProvider.notifier).disconnect();
   }
 
+  Widget _installationCard(GitHubInstallation i) {
+    final perms = i.permissions.entries.where((e) => e.value != 'none').toList();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${i.account} (${i.accountType == 'Organization' ? 'organization' : 'personal'})', style: const TextStyle(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 4),
+          Text(i.allRepositories ? 'Repository access: ALL repositories, including repositories you create later' : 'Repository access: only the repositories you selected'),
+          const SizedBox(height: 8),
+          for (final e in perms)
+            Text('- ${githubPermissionHelp[e.key] ?? e.key} (${e.value})', style: const TextStyle(fontSize: 12)),
+          const SizedBox(height: 4),
+          TextButton(onPressed: () => _open(i.manageUrl), child: const Text('Change repository access on github.com')),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(githubConnectionProvider);
@@ -56,12 +95,14 @@ class _GitHubConnectScreenState extends ConsumerState<GitHubConnectScreen> {
     final scheme = Theme.of(context).colorScheme;
     final children = <Widget>[];
 
-    if (!_configured) {
+    if (s.message != null) children.addAll([Card(child: Padding(padding: const EdgeInsets.all(12), child: Text(s.message!))), const SizedBox(height: 12)]);
+
+    if (_loaded && !_config.ready) {
       children.add(Card(
         color: scheme.errorContainer,
         child: const Padding(
           padding: EdgeInsets.all(16),
-          child: Text('GitHub is not set up in this build yet.\n\n1. On github.com open Settings > Developer settings > OAuth Apps > New OAuth App.\n2. Tick "Enable Device Flow".\n3. Copy the Client ID into config/github.json (field clientId). The Client ID is not a secret. Never put a client secret or token there.\n4. Build the app again.'),
+          child: Text('GitHub is not set up in this build yet. The GitHub App must be registered and its public Client ID put into config/github.json (clientId). Steps: docs/GITHUB_APP_ARCHITECTURE.md, section "Registration".'),
         ),
       ));
     }
@@ -69,21 +110,30 @@ class _GitHubConnectScreenState extends ConsumerState<GitHubConnectScreen> {
     switch (s.status) {
       case GitHubStatus.connected:
         children.addAll([
-          ListTile(leading: const Icon(Icons.check_circle_rounded, color: Colors.green), title: Text('Connected as ${s.login}'), subtitle: Text(s.scopes.isEmpty ? 'Permissions: not reported by GitHub' : 'Permissions: ${s.scopes.join(', ')}')),
+          ListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.check_circle_rounded, color: Colors.green), title: Text('Connected as ${s.login}'), subtitle: const Text('Fyleon renews the login by itself. You do not need to connect again every few hours.')),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: [
             OutlinedButton.icon(onPressed: s.busy ? null : n.verify, icon: const Icon(Icons.verified_rounded), label: const Text('Check connection')),
             OutlinedButton.icon(onPressed: s.busy ? null : _confirmDisconnect, icon: const Icon(Icons.link_off_rounded), label: const Text('Disconnect')),
           ]),
           const SizedBox(height: 16),
-          const Text('Fyleon never uploads anything by itself. Every backup or change shows exactly what will happen and asks first.'),
+          if (!s.checkedInstallations) const Text('Tap "Check connection" to see where Fyleon is installed.'),
+          if (s.checkedInstallations && s.installations.isEmpty) ...[
+            const Text('Fyleon can only use repositories you give it. Install it on your GitHub account and choose "All repositories" or only the ones you select.'),
+            const SizedBox(height: 8),
+            FilledButton.icon(onPressed: () => _open(_config.installUrl), icon: const Icon(Icons.add_circle_outline_rounded), label: const Text('Install Fyleon on GitHub')),
+          ],
+          for (final i in s.installations) _installationCard(i),
+          if (s.installations.isNotEmpty) TextButton(onPressed: () => _open(_config.installUrl), child: const Text('Install on another account or organization')),
           const SizedBox(height: 12),
-          TextButton(onPressed: () => _open('https://github.com/settings/applications'), child: const Text('Manage or revoke permissions on github.com')),
+          const Text('Fyleon never uploads anything by itself. Every backup or change shows exactly what will happen and asks first. Organization owners can restrict apps; Fyleon cannot bypass that.', style: TextStyle(fontSize: 12)),
         ]);
       case GitHubStatus.connecting:
         final code = s.code;
         children.addAll([
-          if (code == null) const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())) else ...[
+          if (code == null)
+            const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()))
+          else ...[
             const Text('1. Open github.com/login/device\n2. Type this code\n3. Approve. This screen continues by itself.', style: TextStyle(fontSize: 15)),
             const SizedBox(height: 16),
             Center(child: SelectableText(code.userCode, style: const TextStyle(fontSize: 36, fontWeight: FontWeight.w900, letterSpacing: 4))),
@@ -106,28 +156,14 @@ class _GitHubConnectScreenState extends ConsumerState<GitHubConnectScreen> {
           Center(child: TextButton(onPressed: n.cancel, child: const Text('Cancel'))),
         ]);
       case GitHubStatus.disconnected:
-      case GitHubStatus.expired:
+      case GitHubStatus.needsReconnect:
         children.addAll([
-          const Text('Choose what Fyleon may do. You can change this later by connecting again.', style: TextStyle(fontWeight: FontWeight.w700)),
+          const Text('Connect your GitHub account to use repositories, GitHub Actions, pull requests and issues from Fyleon.', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 8),
-          for (final a in githubAccessPresets)
-            RadioListTile<String>(
-              contentPadding: EdgeInsets.zero,
-              value: a.id,
-              groupValue: _accessId,
-              onChanged: (v) => setState(() => _accessId = v ?? _accessId),
-              title: Text(a.title),
-              subtitle: Text('${a.allows}\nUsed for: ${a.neededFor}'),
-            ),
-          const SizedBox(height: 8),
-          const Text('Your password is never seen by Fyleon. The login is kept in the secure storage of this phone (Android Keystore), never in files, logs or workflows. Fyleon talks only to github.com and api.github.com, and only when you tap something here.', style: TextStyle(fontSize: 12)),
+          const Text('What happens:\n1. You get a short code and type it on github.com. Your password is never seen by Fyleon.\n2. You install the Fyleon GitHub App and choose "All repositories" or only selected ones. You can change this any time on github.com.\n3. Fyleon keeps the login in the secure storage of this phone and renews it by itself. You connect only once.\n\nFyleon talks only to github.com and api.github.com, and only when you use a GitHub feature.', style: TextStyle(fontSize: 13)),
           const SizedBox(height: 12),
-          FilledButton.icon(onPressed: _configured ? () => n.connect(accessById(_accessId)) : null, icon: const Icon(Icons.link_rounded), label: const Text('Connect to GitHub')),
+          FilledButton.icon(onPressed: _config.ready ? n.connect : null, icon: const Icon(Icons.link_rounded), label: Text(s.status == GitHubStatus.needsReconnect ? 'Connect again' : 'Connect to GitHub')),
         ]);
-    }
-
-    if (s.message != null) {
-      children.insertAll(0, [Card(child: Padding(padding: const EdgeInsets.all(12), child: Text(s.message!))), const SizedBox(height: 12)]);
     }
 
     return Scaffold(

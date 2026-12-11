@@ -30,3 +30,15 @@ android/app/release/
 google-services.json.local
 secrets/
 dist/
+
+# More secret-bearing files (session 46)
+.env.*
+*.p12
+*.key
+*.pfx
+*.secret
+*.token
+token.json
+tokens.json
+android/keystore.properties
+.fyleon/forge/config/secrets*
