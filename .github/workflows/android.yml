@@ -163,8 +163,37 @@ jobs:
         continue-on-error: true
 
       - name: Test
-        run: flutter test
+        run: |
+          set +e
+          flutter test --reporter expanded 2>&1 | tee test_output.txt
+          code=${PIPESTATUS[0]}
+          {
+            echo "### Test result"
+            grep -E "(Some tests failed|All tests passed)" test_output.txt | tail -1
+            echo
+            echo "### Failed tests (names)"
+            echo '```'
+            grep -E "\[E\]" test_output.txt | sed -E 's/^[0-9:]+ \+[0-9]+( ~[0-9]+)?( -[0-9]+)?: //' | sort -u | head -60
+            echo '```'
+            echo "### Why they failed (first lines of each)"
+            echo '```'
+            grep -A7 -E "\[E\]" test_output.txt | head -250
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          rm -f test_output.txt
+          exit $code
         continue-on-error: true
+
+      # Gradle downloads are cached between runs: fewer downloads = fewer "429 Too Many Requests" from the plugin servers.
+      - name: Cache Gradle downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Read version
         id: ver
@@ -174,7 +203,17 @@ jobs:
 
       - name: Build APK (RELEASE, real ads)
         if: env.VARIANT == 'release'
-        run: flutter build apk --release --build-number=${{ github.run_number }} --target-platform android-arm,android-arm64 --dart-define=FYLEON_ADS=live
+        run: |
+          # Maven / Gradle plugin servers sometimes answer "429 Too Many Requests" to GitHub runners (run #87). That is NOT a code error:
+          # wait and try again (up to 3 tries).
+          ok=0
+          for i in 1 2 3; do
+            if flutter build apk --release --build-number=${{ github.run_number }} --target-platform android-arm,android-arm64 --dart-define=FYLEON_ADS=live; then ok=1; break; fi
+            echo "::warning::Build try $i failed (often a temporary download problem). Waiting before the next try..."
+            (cd android && ./gradlew --stop) || true
+            sleep $((i * 60))
+          done
+          [ "$ok" = 1 ]
 
       - name: Build AAB (RELEASE, real ads)
         if: env.VARIANT == 'release'
@@ -182,11 +221,30 @@ jobs:
           # The second Gradle run in one job can fail with "Already watching path" (file watcher). Stop the daemon and turn the watcher off.
           grep -q 'org.gradle.vfs.watch' android/gradle.properties || echo 'org.gradle.vfs.watch=false' >> android/gradle.properties
           (cd android && ./gradlew --stop) || true
-          flutter build appbundle --release --build-number=${{ github.run_number }} --dart-define=FYLEON_ADS=live
+          # Maven / Gradle plugin servers sometimes answer "429 Too Many Requests" to GitHub runners (run #87). That is NOT a code error:
+          # wait and try again (up to 3 tries).
+          ok=0
+          for i in 1 2 3; do
+            if flutter build appbundle --release --build-number=${{ github.run_number }} --dart-define=FYLEON_ADS=live; then ok=1; break; fi
+            echo "::warning::Build try $i failed (often a temporary download problem). Waiting before the next try..."
+            (cd android && ./gradlew --stop) || true
+            sleep $((i * 60))
+          done
+          [ "$ok" = 1 ]
 
       - name: Build APK (DEBUG, test ads)
         if: env.VARIANT == 'debug'
-        run: flutter build apk --debug --build-number=${{ github.run_number }} --target-platform android-arm,android-arm64 --dart-define=FYLEON_ADS=test
+        run: |
+          # Maven / Gradle plugin servers sometimes answer "429 Too Many Requests" to GitHub runners (run #87). That is NOT a code error:
+          # wait and try again (up to 3 tries).
+          ok=0
+          for i in 1 2 3; do
+            if flutter build apk --debug --build-number=${{ github.run_number }} --target-platform android-arm,android-arm64 --dart-define=FYLEON_ADS=test; then ok=1; break; fi
+            echo "::warning::Build try $i failed (often a temporary download problem). Waiting before the next try..."
+            (cd android && ./gradlew --stop) || true
+            sleep $((i * 60))
+          done
+          [ "$ok" = 1 ]
 
       - name: Prepare signing key
         id: ks
