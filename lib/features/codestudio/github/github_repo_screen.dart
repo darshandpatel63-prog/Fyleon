@@ -13,6 +13,7 @@ import '../core/project_store.dart';
 import '../folder_picker_screen.dart';
 import 'github_actions_screen.dart';
 import 'github_backup_plan.dart';
+import 'github_collab_screen.dart';
 import 'github_backup_scan.dart';
 import 'github_connection.dart';
 import 'github_errors.dart';
@@ -369,6 +370,8 @@ class _GitHubRepoScreenState extends ConsumerState<GitHubRepoScreen> {
                     _upload();
                   case 'download':
                     _download();
+                  case 'collab':
+                    Navigator.of(context).push(fadeSlideRoute(GitHubCollabScreen(repo: widget.repo, branch: _branch)));
                   case 'actions':
                     Navigator.of(context).push(fadeSlideRoute(GitHubActionsScreen(repo: widget.repo, branch: _branch)));
                   case 'history':
@@ -381,6 +384,7 @@ class _GitHubRepoScreenState extends ConsumerState<GitHubRepoScreen> {
                 PopupMenuItem(value: 'new', child: Text('New file')),
                 PopupMenuItem(value: 'upload', child: Text('Upload a project folder (backup)')),
                 PopupMenuItem(value: 'download', child: Text('Download to a folder')),
+                PopupMenuItem(value: 'collab', child: Text('Pull requests and issues')),
                 PopupMenuItem(value: 'actions', child: Text('GitHub Actions')),
                 PopupMenuItem(value: 'history', child: Text('Commit history')),
                 PopupMenuItem(value: 'web', child: Text('Open on github.com')),

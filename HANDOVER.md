@@ -104,6 +104,14 @@ Tests `test/session48_test.dart` (17 cases, mocked GitHub + the real android.yml
 Honest limits: GitHub gives no run id after dispatch (Fyleon finds the newest manual run created after the start); logs of very old runs are gone on GitHub (message shown); artifacts up to 100 MB; deployments/environments info, workflow-run approval, secrets/variables management are NOT included; "validation errors" of a workflow file are shown only through the editor Problems panel (YAML checks) and the failed run, not through a GitHub API call.
 Next: owner builds and tests CS7 + CS8 on the phone (dispatch the Android build from Fyleon, watch it, read the log). Then CS9 pull requests + issues.
 
+## Session 49: CS9 pull requests and issues - code written, NOT compiled
+Done (`lib/features/codestudio/github/`): `github_collab.dart` (models; `GitHubCollab`: issues list (pull requests filtered out), issue, create issue, update (title/body/state/labels), comments, add comment, labels, pulls list/detail, compare, create PR, update PR, files with patches, reviews, submit review, request reviewers, merge, checks; pure `parseUnifiedPatch`, `summarizeChecks`),
+`github_collab_screen.dart` (Pull requests / Issues tabs, Open/Closed/All filter, new issue with labels, new PR: pick branches, compare first ("nothing new" stops), confirm), `github_thread_screen.dart` (details, labels, comments, edit, close/reopen with confirm, review, request review, merge dialog with method + typed `owner/repo`, changed files with coloured diff (max 400 lines per file), reviews, checks). Entry: repo screen menu > Pull requests and issues.
+Safety: creating an issue / PR / comment after a lost answer is first looked up on GitHub (never posted twice); merge sends the head sha so GitHub refuses (409 -> RemoteChanged) if somebody pushed meanwhile, and a lost merge answer is checked (merged or not).
+Tests `test/session49_test.dart` (19 cases, mocked GitHub, never run).
+Honest limits: no conflict resolution UI; no inline review comments on single diff lines; no assignees / milestones editing; no GitHub Discussions or Projects; a user cannot approve his own PR (GitHub rule, message shown); draft PRs cannot be marked ready here.
+Next: CS10 releases (list/create, upload + download assets, tags), checks/deployments/environments read-only. Owner should build CS7-CS9 and test on the phone first.
+
 ## Rules for the next session
 0. **Owner wants BIG updates**: several features per session, not one small thing (he has worked on this project for many days). Group 5-7 related items, build them all, then one ZIP. Quality rule stays: re-read the new code against real repo symbols before zipping.
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
