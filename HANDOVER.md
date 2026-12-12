@@ -112,6 +112,12 @@ Tests `test/session49_test.dart` (19 cases, mocked GitHub, never run).
 Honest limits: no conflict resolution UI; no inline review comments on single diff lines; no assignees / milestones editing; no GitHub Discussions or Projects; a user cannot approve his own PR (GitHub rule, message shown); draft PRs cannot be marked ready here.
 Next: CS10 releases (list/create, upload + download assets, tags), checks/deployments/environments read-only. Owner should build CS7-CS9 and test on the phone first.
 
+## Session 50: first real CI run of CS1-CS9 (run #87) - findings
+Owner screenshots of the Actions run "Android Build #87": the project COMPILED and `flutter test` ran: "593 tests passed, 9 failed" (Test step is `continue-on-error`, names of the 9 not seen yet). The APK build step then failed with Gradle "Received status code 429 Too Many Requests" from plugins.gradle.org / repo.maven.apache.org while resolving `kotlin-gradle-plugins-bom:2.2.20` - a temporary download limit on the GitHub runner, NOT a code error.
+`pubspec.lock` now contains `flutter_secure_storage` (CI regenerated it). `config/github.json` has the real public Client ID and appSlug `fyleon`.
+Done: `android.yml` - (1) Test step now writes a "Failed tests (names)" + "Why they failed" block into the run's Summary page; (2) Gradle downloads are cached (`actions/cache`); (3) the three `flutter build` commands retry up to 3 times with a 60/120 s wait.
+Next: owner re-runs the build, then sends the failing test names (Summary page of the run, or the end of the Test step log). Fix those 9 tests (or the code they find). Then real-account checks of CS7-CS9, then CS10.
+
 ## Rules for the next session
 0. **Owner wants BIG updates**: several features per session, not one small thing (he has worked on this project for many days). Group 5-7 related items, build them all, then one ZIP. Quality rule stays: re-read the new code against real repo symbols before zipping.
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
