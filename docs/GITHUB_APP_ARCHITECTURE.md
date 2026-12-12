@@ -115,5 +115,6 @@ Also new (changelog 2026-10-13): `installation_repositories: write` lets an app 
 | CS8 real-account checks: dispatch android.yml, watch a run, read a log, download an artifact | **todo (owner + device)** |
 | CS9 pull requests + issues: lists, create (PR compares branches first), details, comments, labels, close/reopen, edit, PR files with coloured diff, checks summary, reviews, request review, merge with typed confirmation + head-sha guard (written, mocked tests `test/session49_test.dart`, not run) | written, not compiled |
 | CS9 real-account checks: create issue, comment, create PR from a test branch, review, merge | **todo (owner + device)** |
-| CS10 Releases, assets, deployments/environments info | todo |
+| CS10 releases (list, create with tag check, upload/download assets via uploads.github.com, tags) + read-only checks, deployments, environments (written, mocked tests `test/session51_test.dart`, not run) | written, not compiled |
+| CS10 real-account checks: create a draft release, upload an APK, download it | **todo (owner + device)** |
 Completion rule: CS6 is complete only after CS6-B passes.

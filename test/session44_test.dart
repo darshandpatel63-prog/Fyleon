@@ -41,6 +41,9 @@ class FakeHttp implements GitHubHttp {
   }
 
   @override
+  Future<HttpResult> upload(Uri url, List<int> bytes, {required String contentType, Map<String, String> headers = const {}}) async => throw UnimplementedError();
+
+  @override
   Future<HttpBytes> download(Uri url, {Map<String, String> headers = const {}, int maxBytes = 5 * 1024 * 1024}) async => throw UnimplementedError();
 
   @override

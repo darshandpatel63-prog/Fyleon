@@ -17,6 +17,7 @@ import 'github_collab_screen.dart';
 import 'github_backup_scan.dart';
 import 'github_connection.dart';
 import 'github_errors.dart';
+import 'github_releases_screen.dart';
 import 'github_repos.dart';
 
 /// One repository: browse files, edit + commit a file, upload a project folder (backup) to a branch, download, history.
@@ -372,6 +373,10 @@ class _GitHubRepoScreenState extends ConsumerState<GitHubRepoScreen> {
                     _download();
                   case 'collab':
                     Navigator.of(context).push(fadeSlideRoute(GitHubCollabScreen(repo: widget.repo, branch: _branch)));
+                  case 'releases':
+                    Navigator.of(context).push(fadeSlideRoute(GitHubReleasesScreen(repo: widget.repo, branch: _branch)));
+                  case 'status':
+                    Navigator.of(context).push(fadeSlideRoute(GitHubStatusScreen(repo: widget.repo, branch: _branch)));
                   case 'actions':
                     Navigator.of(context).push(fadeSlideRoute(GitHubActionsScreen(repo: widget.repo, branch: _branch)));
                   case 'history':
@@ -386,6 +391,8 @@ class _GitHubRepoScreenState extends ConsumerState<GitHubRepoScreen> {
                 PopupMenuItem(value: 'download', child: Text('Download to a folder')),
                 PopupMenuItem(value: 'collab', child: Text('Pull requests and issues')),
                 PopupMenuItem(value: 'actions', child: Text('GitHub Actions')),
+                PopupMenuItem(value: 'releases', child: Text('Releases')),
+                PopupMenuItem(value: 'status', child: Text('Checks and deployments')),
                 PopupMenuItem(value: 'history', child: Text('Commit history')),
                 PopupMenuItem(value: 'web', child: Text('Open on github.com')),
               ],

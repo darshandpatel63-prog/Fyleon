@@ -122,8 +122,33 @@ class GitHubApi {
 
   Future<HttpResult> get(String path, {Map<String, String>? query}) => request('GET', path, query: query);
 
+  /// Uploads raw bytes to uploads.github.com (release assets). 401 is retried once after a refresh (not processed);
+  /// a lost connection is NEVER repeated: [OutcomeUnknown], the caller checks what exists.
+  Future<HttpResult> upload(String path, List<int> bytes, {required String contentType, Map<String, String>? query}) async {
+    final url = Uri.https('uploads.github.com', path, query);
+    var token = await auth.validAccessToken();
+    var refreshed = false;
+    while (true) {
+      HttpResult r;
+      try {
+        r = await http.upload(url, bytes, contentType: contentType, headers: _headers(token));
+      } on GitHubNetworkException {
+        throw OutcomeUnknown('POST', path);
+      }
+      if (r.status == 401) {
+        if (refreshed) throw const ReauthRequired(ReauthReason.revoked);
+        refreshed = true;
+        token = await auth.tokenAfterUnauthorized(token);
+        continue;
+      }
+      if (r.status >= 500) throw OutcomeUnknown('POST', path);
+      if (r.status >= 400) throw _error(r, token);
+      return r;
+    }
+  }
+
   /// Raw bytes (workflow logs, artifacts). Same silent token renewal; a read, so one retry after a network problem.
-  Future<List<int>> download(String path, {Map<String, String>? query, int maxBytes = 5 * 1024 * 1024}) async {
+  Future<List<int>> download(String path, {Map<String, String>? query, int maxBytes = 5 * 1024 * 1024, String? accept}) async {
     final url = Uri.https('api.github.com', path, query);
     var token = await auth.validAccessToken();
     var refreshed = false;
@@ -131,7 +156,7 @@ class GitHubApi {
     while (true) {
       HttpBytes r;
       try {
-        r = await http.download(url, headers: _headers(token), maxBytes: maxBytes);
+        r = await http.download(url, headers: {..._headers(token), if (accept != null) 'Accept': accept}, maxBytes: maxBytes);
       } on GitHubNetworkException {
         if (retried) rethrow;
         retried = true;

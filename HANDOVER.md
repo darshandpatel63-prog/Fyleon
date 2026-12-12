@@ -118,6 +118,13 @@ Owner screenshots of the Actions run "Android Build #87": the project COMPILED a
 Done: `android.yml` - (1) Test step now writes a "Failed tests (names)" + "Why they failed" block into the run's Summary page; (2) Gradle downloads are cached (`actions/cache`); (3) the three `flutter build` commands retry up to 3 times with a 60/120 s wait.
 Next: owner re-runs the build, then sends the failing test names (Summary page of the run, or the end of the Test step log). Fix those 9 tests (or the code they find). Then real-account checks of CS7-CS9, then CS10.
 
+## Session 51: CS10 releases + checks/deployments - code written, NOT compiled
+Done (`lib/features/codestudio/github/`): `github_http.dart` (new `upload()` for raw bytes; `uploads.github.com` added to the allowed hosts), `github_api.dart` (`upload()` with silent refresh, never repeated after a lost answer; `download(accept:)`), `github_releases.dart` (list, byTag, create with tag validity + "tag already has a release" check + lost-answer lookup, uploadAsset with lost-answer check by name+size, downloadAsset (octet-stream, 100 MB), tags, deployments with latest state, environments; pure `guessContentType`, `isValidTagName`), `github_releases_screen.dart` (Releases: list, new release dialog (draft by default) + confirm, upload a file, download a file; Status: checks of the branch head, deployments, environments, read-only). Entry: repo menu > Releases / Checks and deployments.
+Tests `test/session51_test.dart` (15 cases). The fakes in session44/47/48/49 tests got an `upload` method.
+Delete of a release or a file is NOT offered (DELETE is typed-confirmation in the guard; no UI).
+STILL OPEN from session 50: the 9 failing tests of run #87 are unknown. Re-run the build, then read the Summary page (Failed tests). Fix them FIRST before more features.
+Honest limits: uploads up to 100 MB (whole file in memory); no release editing (title/notes) after creation; no asset delete; no deployment creation; environments list may need extra permission (shown as "Not available").
+
 ## Rules for the next session
 0. **Owner wants BIG updates**: several features per session, not one small thing (he has worked on this project for many days). Group 5-7 related items, build them all, then one ZIP. Quality rule stays: re-read the new code against real repo symbols before zipping.
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.

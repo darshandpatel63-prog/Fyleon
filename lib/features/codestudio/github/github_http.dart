@@ -60,12 +60,15 @@ abstract class GitHubHttp {
   /// GET that returns raw bytes and follows GitHub's redirect to the storage host by hand (token only sent to api.github.com).
   Future<HttpBytes> download(Uri url, {Map<String, String> headers = const {}, int maxBytes = 5 * 1024 * 1024});
 
+  /// Raw bytes POST (release assets go to uploads.github.com).
+  Future<HttpResult> upload(Uri url, List<int> bytes, {required String contentType, Map<String, String> headers = const {}});
+
   /// Any verb with an optional JSON body (GitHub REST API). Throws [GitHubNetworkException] on network failure.
   Future<HttpResult> send(String method, Uri url, {Map<String, String> headers = const {}, Object? jsonBody});
 }
 
 /// Hosts Fyleon is allowed to talk to for GitHub. Anything else is refused (privacy rule: data goes only where the user connected).
-const allowedGitHubHosts = {'github.com', 'api.github.com'};
+const allowedGitHubHosts = {'github.com', 'api.github.com', 'uploads.github.com'};
 
 class IoGitHubHttp implements GitHubHttp {
   IoGitHubHttp({this.timeout = const Duration(seconds: 20)});
@@ -110,6 +113,39 @@ class IoGitHubHttp implements GitHubHttp {
       throw const GitHubNetworkException('A secure connection to GitHub could not be made.');
     } on HttpException {
       throw const GitHubNetworkException();
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  @override
+  Future<HttpResult> upload(Uri url, List<int> bytes, {required String contentType, Map<String, String> headers = const {}}) async {
+    _check(url);
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final req = await client.postUrl(url).timeout(timeout);
+      req.headers.set('Accept', 'application/vnd.github+json');
+      req.headers.set('User-Agent', 'Fyleon');
+      headers.forEach(req.headers.set);
+      req.headers.set('Content-Type', contentType);
+      req.contentLength = bytes.length;
+      req.add(bytes);
+      final res = await req.close().timeout(const Duration(minutes: 10));
+      final text = await res.transform(utf8.decoder).join().timeout(timeout);
+      Map<String, dynamic> json = {};
+      try {
+        final d = jsonDecode(text);
+        if (d is Map<String, dynamic>) json = d;
+      } catch (_) {}
+      final h = <String, String>{};
+      res.headers.forEach((k, v) => h[k.toLowerCase()] = v.join(', '));
+      return HttpResult(res.statusCode, json, h);
+    } on SocketException {
+      throw const GitHubNetworkException();
+    } on TimeoutException {
+      throw const GitHubNetworkException('GitHub did not answer in time.');
+    } on HandshakeException {
+      throw const GitHubNetworkException('A secure connection to GitHub could not be made.');
     } finally {
       client.close(force: true);
     }
