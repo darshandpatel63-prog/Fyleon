@@ -28,6 +28,9 @@ class Router implements GitHubHttp {
   }
 
   @override
+  Future<HttpBytes> download(Uri url, {Map<String, String> headers = const {}, int maxBytes = 5 * 1024 * 1024}) async => throw UnimplementedError();
+
+  @override
   Future<HttpResult> post(Uri url, Map<String, String> form) async => throw StateError('refresh must not be needed here');
 
   @override

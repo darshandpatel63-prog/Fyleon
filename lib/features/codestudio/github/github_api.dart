@@ -121,6 +121,33 @@ class GitHubApi {
   }
 
   Future<HttpResult> get(String path, {Map<String, String>? query}) => request('GET', path, query: query);
+
+  /// Raw bytes (workflow logs, artifacts). Same silent token renewal; a read, so one retry after a network problem.
+  Future<List<int>> download(String path, {Map<String, String>? query, int maxBytes = 5 * 1024 * 1024}) async {
+    final url = Uri.https('api.github.com', path, query);
+    var token = await auth.validAccessToken();
+    var refreshed = false;
+    var retried = false;
+    while (true) {
+      HttpBytes r;
+      try {
+        r = await http.download(url, headers: _headers(token), maxBytes: maxBytes);
+      } on GitHubNetworkException {
+        if (retried) rethrow;
+        retried = true;
+        continue;
+      }
+      if (r.status == 401) {
+        if (refreshed) throw const ReauthRequired(ReauthReason.revoked);
+        refreshed = true;
+        token = await auth.tokenAfterUnauthorized(token);
+        continue;
+      }
+      if (r.status == 404 || r.status == 410) throw GitHubApiException(r.status, 'This download is no longer available (GitHub keeps logs and artifacts only for a limited time).');
+      if (r.status >= 400) throw GitHubApiException(r.status, 'GitHub refused the download (${r.status}).', requiredPermissions: r.headers['x-accepted-github-permissions']);
+      return r.bytes;
+    }
+  }
 }
 
 // ------------------------------------------------------------------ account + installations

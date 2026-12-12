@@ -111,5 +111,7 @@ Also new (changelog 2026-10-13): `installation_repositories: write` lets an app 
 | CS6-B: compile, run tests, register the App, real login, real refresh after 8 h, personal + org repo creation | **todo (needs owner + device)** |
 | CS7 repositories: list, create (personal + org), browse, read/write file, branches, history, one-commit upload with preview, download (written, mocked tests `test/session47_test.dart`, not run) | written, not compiled |
 | CS7 real-account checks: personal create, org create, commit, upload, conflict | **todo (owner + device)** |
-| CS8 Actions, CS9 PRs + Issues, CS10 Releases/checks | todo |
+| CS8 GitHub Actions: workflows, run with inputs (parsed from the workflow file), runs, jobs/steps, logs, failure summary, cancel, re-run, artifacts, enable/disable, edit workflow file (written, mocked tests `test/session48_test.dart`, not run) | written, not compiled |
+| CS8 real-account checks: dispatch android.yml, watch a run, read a log, download an artifact | **todo (owner + device)** |
+| CS9 PRs + Issues, CS10 Releases/checks | todo |
 Completion rule: CS6 is complete only after CS6-B passes.

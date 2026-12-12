@@ -16,6 +16,30 @@ class HttpResult {
   final Map<String, String> headers;
 }
 
+/// Bytes of a download (workflow logs, artifacts).
+class HttpBytes {
+  const HttpBytes(this.status, this.bytes, this.headers);
+
+  final int status;
+  final List<int> bytes;
+  final Map<String, String> headers;
+}
+
+class DownloadTooLarge implements Exception {
+  const DownloadTooLarge(this.maxBytes);
+
+  final int maxBytes;
+
+  @override
+  String toString() => 'This download is bigger than ${(maxBytes / (1024 * 1024)).round()} MB, which the app does not load.';
+}
+
+/// Hosts a GitHub download may be redirected to (pre-signed, short-lived links for logs and artifacts). The token is NEVER sent there.
+bool isAllowedDownloadHost(String host) {
+  final h = host.toLowerCase();
+  return h == 'codeload.github.com' || h.endsWith('.githubusercontent.com') || h.endsWith('.blob.core.windows.net');
+}
+
 /// The request could not be completed (no internet, timeout, TLS problem). Whether the server processed it is UNKNOWN.
 class GitHubNetworkException implements Exception {
   const GitHubNetworkException([this.message = 'Could not reach GitHub.']);
@@ -32,6 +56,9 @@ abstract class GitHubHttp {
   Future<HttpResult> post(Uri url, Map<String, String> form);
 
   Future<HttpResult> get(Uri url, {Map<String, String> headers = const {}});
+
+  /// GET that returns raw bytes and follows GitHub's redirect to the storage host by hand (token only sent to api.github.com).
+  Future<HttpBytes> download(Uri url, {Map<String, String> headers = const {}, int maxBytes = 5 * 1024 * 1024});
 
   /// Any verb with an optional JSON body (GitHub REST API). Throws [GitHubNetworkException] on network failure.
   Future<HttpResult> send(String method, Uri url, {Map<String, String> headers = const {}, Object? jsonBody});
@@ -86,6 +113,51 @@ class IoGitHubHttp implements GitHubHttp {
     } finally {
       client.close(force: true);
     }
+  }
+
+  @override
+  Future<HttpBytes> download(Uri url, {Map<String, String> headers = const {}, int maxBytes = 5 * 1024 * 1024}) async {
+    _check(url);
+    var current = url;
+    var sendAuth = true;
+    for (var hop = 0; hop < 3; hop++) {
+      final client = HttpClient()..connectionTimeout = timeout;
+      try {
+        final req = await client.getUrl(current).timeout(timeout);
+        req.followRedirects = false;
+        req.headers.set('User-Agent', 'Fyleon');
+        if (sendAuth) headers.forEach(req.headers.set);
+        final res = await req.close().timeout(timeout);
+        if (res.statusCode >= 300 && res.statusCode < 400) {
+          final loc = res.headers.value('location');
+          await res.drain<void>();
+          final next = loc == null ? null : current.resolve(loc);
+          if (next == null || next.scheme != 'https' || !(allowedGitHubHosts.contains(next.host) || isAllowedDownloadHost(next.host))) {
+            throw const GitHubNetworkException('GitHub sent the download to an address Fyleon does not allow.');
+          }
+          sendAuth = false; // the pre-signed link carries its own permission; never send the token to another host
+          current = next;
+          continue;
+        }
+        final out = <int>[];
+        await for (final chunk in res.timeout(timeout)) {
+          out.addAll(chunk);
+          if (out.length > maxBytes) throw DownloadTooLarge(maxBytes);
+        }
+        final h = <String, String>{};
+        res.headers.forEach((k, v) => h[k.toLowerCase()] = v.join(', '));
+        return HttpBytes(res.statusCode, out, h);
+      } on SocketException {
+        throw const GitHubNetworkException();
+      } on TimeoutException {
+        throw const GitHubNetworkException('GitHub did not answer in time.');
+      } on HandshakeException {
+        throw const GitHubNetworkException('A secure connection could not be made.');
+      } finally {
+        client.close(force: true);
+      }
+    }
+    throw const GitHubNetworkException('Too many redirects.');
   }
 
   @override
