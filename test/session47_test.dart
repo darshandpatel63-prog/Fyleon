@@ -217,7 +217,7 @@ void main() {
       final f = await (await repos(router)).readFile(repo, 'dir/my file.txt', 'main');
       expect(utf8.decode(f.bytes), text);
       expect(f.sha, 'abc');
-      expect(router.log.single, 'GET /repos/octo/site/contents/dir/my file.txt');
+      expect(router.log.single, 'GET /repos/octo/site/contents/dir/my%20file.txt'); // encoded exactly once, as GitHub expects
     });
 
     test('write sends base64, branch and the sha it read', () async {
