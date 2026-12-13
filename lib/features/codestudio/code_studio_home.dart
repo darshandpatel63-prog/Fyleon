@@ -44,8 +44,9 @@ const studioItems = <StudioItem>[
   StudioItem('Releases and files', 'List, create (draft / pre-release), upload and download release files such as the APK, tags', true),
   StudioItem('Checks and deployments', 'Read-only: checks of the latest commit, deployments with status, environments', true),
   StudioItem('GitHub Actions', 'See runs and logs, start a workflow, download results', false),
-  StudioItem('Fyleon Forge', 'Our own local workflows (.fyleon/forge/workflows/*.forge.yml)', false),
-  StudioItem('Fyleon Actions', 'Ready-made backup, ZIP, checksum and build tasks', false),
+  StudioItem('Fyleon Forge', 'Our own local workflows (.fyleon/forge/workflows/*.forge.yml): checked before running, permissions, inputs, live log, cancel, templates. Shell steps only on desktop', true),
+  StudioItem('Fyleon Actions (local steps)', 'Ready-made steps: ZIP create / validate, local backup, checksums, JSON check, file copy', true),
+  StudioItem('Fyleon Actions with GitHub, and your own actions', 'Later: trigger GitHub workflows from Forge, backup to a repository, user-made actions', false),
   StudioItem('Terminal', 'Only when you open it; optional runtimes', false),
 ];
 
