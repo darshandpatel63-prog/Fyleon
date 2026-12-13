@@ -53,6 +53,13 @@ void main() {
       expect(ws.children('src').first.isDir, isTrue);
     });
 
+    test('a file that is not a ZIP is refused, never shown as an empty ZIP', () {
+      final f = File('${dir.path}/fake.zip')..writeAsStringSync('this is not a zip file, just some text that is long enough');
+      expect(() => loadZipSnapshot(f.path), throwsA(isA<FormatException>()));
+      final tiny = File('${dir.path}/tiny.zip')..writeAsBytesSync([1, 2, 3]);
+      expect(() => loadZipSnapshot(tiny.path), throwsA(isA<FormatException>()));
+    });
+
     test('refuses unsafe or duplicate entries instead of losing them', () {
       final bad = makeZip(dir, 'bad.zip', ZipSnapshot(['ok.txt', '../evil.txt'], [b('1'), b('2')]));
       expect(() => loadZipSnapshot(bad.path), throwsA(isA<FormatException>()));

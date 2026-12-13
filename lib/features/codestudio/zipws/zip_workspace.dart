@@ -49,7 +49,15 @@ ZipSnapshot loadZipSnapshot(String path) {
   if (file.lengthSync() > zipWorkspaceMaxFileBytes) {
     throw const FormatException('This ZIP is too big to edit inside the app (limit 80 MB). You can still extract it.');
   }
-  final archive = ZipDecoder().decodeBytes(file.readAsBytesSync());
+  final raw = file.readAsBytesSync();
+  // The decoder returns an EMPTY archive for garbage; saving that would replace the user's file with an empty ZIP.
+  if (raw.length < 22 || raw[0] != 0x50 || raw[1] != 0x4B) {
+    throw const FormatException('This file is not a ZIP file (or it is damaged). Nothing was changed.');
+  }
+  final archive = ZipDecoder().decodeBytes(raw);
+  if (archive.files.isEmpty && raw.length > 22) {
+    throw const FormatException('This ZIP could not be read (it may be damaged or use a feature the app does not support). Nothing was changed.');
+  }
   if (archive.files.length > zipWorkspaceMaxEntries) {
     throw const FormatException('This ZIP has too many entries to edit inside the app (limit 20000).');
   }

@@ -56,7 +56,7 @@ class Router implements GitHubHttp {
   }
 }
 
-HttpResult ok(Object j, [int status = 200]) => j is List ? HttpResult(status, const {}, const {}, list: j) : HttpResult(status, j as Map<String, dynamic>, const {});
+HttpResult ok(Object j, [int status = 200]) => j is List ? HttpResult(status, const {}, const {}, list: j) : HttpResult(status, Map<String, dynamic>.from(j as Map), const {});
 HttpResult err(int s, [String m = 'nope']) => HttpResult(s, {'message': m}, const {});
 
 Future<GitHubReleases> svc(Router r) async {

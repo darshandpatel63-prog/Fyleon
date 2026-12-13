@@ -550,7 +550,7 @@ void main() {
     test('workflows read secrets only through the secrets context', () {
       for (final f in Directory('.github/workflows').listSync().whereType<File>()) {
         final text = f.readAsStringSync();
-        expect(RegExp(r'(?i)(password|token|secret)\s*[:=]\s*["\x27]?[A-Za-z0-9+/=_\-]{24,}').hasMatch(text.replaceAll(RegExp(r'\$\{\{[^}]*\}\}'), '')), isFalse, reason: f.path);
+        expect(RegExp(r'(password|token|secret)\s*[:=]\s*["\x27]?[A-Za-z0-9+/=_\-]{24,}', caseSensitive: false).hasMatch(text.replaceAll(RegExp(r'\$\{\{[^}]*\}\}'), '')), isFalse, reason: f.path);
       }
     });
 

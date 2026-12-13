@@ -15,7 +15,9 @@ void main() {
 
   test('no file or folder of another project is in the repo', () {
     final lines = File('tool/foreign_paths.txt').readAsLinesSync().map((l) => l.trim()).where((l) => l.isNotEmpty && !l.startsWith('#'));
-    final present = [for (final p in lines) if (FileSystemEntity.typeSync(p) != FileSystemEntityType.notFound) p];
+    // Build products of "flutter pub get" (git-ignored) are not foreign files.
+    const generated = {'.dart_tool', '.flutter-plugins-dependencies'};
+    final present = [for (final p in lines) if (!generated.contains(p) && FileSystemEntity.typeSync(p) != FileSystemEntityType.notFound) p];
     expect(present, isEmpty, reason: 'These do not belong to Fyleon: $present');
   });
 }

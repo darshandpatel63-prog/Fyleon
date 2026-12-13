@@ -14,7 +14,7 @@ STATUS.md
 android/README.md
 app
 assets/icons
-docs
+# docs: since session 46 this folder holds Fyleon's own documents (GITHUB_APP_ARCHITECTURE.md, SECURITY_SECRETS_SETUP.md, FORGE.md), so it is no longer listed as foreign.
 host
 ios
 lib/app

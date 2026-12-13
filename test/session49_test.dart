@@ -39,7 +39,7 @@ class Router implements GitHubHttp {
   Future<HttpResult> send(String method, Uri url, {Map<String, String> headers = const {}, Object? jsonBody}) async => _run(method, url, jsonBody);
 }
 
-HttpResult ok(Object j, [int status = 200]) => j is List ? HttpResult(status, const {}, const {}, list: j) : HttpResult(status, j as Map<String, dynamic>, const {});
+HttpResult ok(Object j, [int status = 200]) => j is List ? HttpResult(status, const {}, const {}, list: j) : HttpResult(status, Map<String, dynamic>.from(j as Map), const {});
 HttpResult err(int s, [String m = 'nope']) => HttpResult(s, {'message': m}, const {});
 
 Future<GitHubCollab> collab(Router r) async {

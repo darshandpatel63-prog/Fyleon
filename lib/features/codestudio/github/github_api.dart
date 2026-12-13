@@ -74,7 +74,7 @@ class GitHubApi {
       case DangerLevel.safe:
         break;
     }
-    final url = Uri.https('api.github.com', path, query);
+    final url = _url('api.github.com', path, query);
     final readOnly = m == 'GET' || m == 'HEAD';
     var token = await auth.validAccessToken();
     var refreshedOnce = false;
@@ -109,6 +109,13 @@ class GitHubApi {
     }
   }
 
+  /// Callers pass paths whose changing parts are ALREADY percent-encoded (file names, branch names, tags).
+  /// `Uri.https(host, path)` would encode the "%" a second time ("my%20file" -> "my%2520file"), so the address is parsed instead.
+  static Uri _url(String host, String path, Map<String, String>? query) {
+    final base = Uri.parse('https://$host$path');
+    return (query == null || query.isEmpty) ? base : base.replace(queryParameters: query);
+  }
+
   Map<String, String> _headers(String token) => {
         'Authorization': 'Bearer $token',
         'Accept': 'application/vnd.github+json',
@@ -125,7 +132,7 @@ class GitHubApi {
   /// Uploads raw bytes to uploads.github.com (release assets). 401 is retried once after a refresh (not processed);
   /// a lost connection is NEVER repeated: [OutcomeUnknown], the caller checks what exists.
   Future<HttpResult> upload(String path, List<int> bytes, {required String contentType, Map<String, String>? query}) async {
-    final url = Uri.https('uploads.github.com', path, query);
+    final url = _url('uploads.github.com', path, query);
     var token = await auth.validAccessToken();
     var refreshed = false;
     while (true) {
@@ -149,7 +156,7 @@ class GitHubApi {
 
   /// Raw bytes (workflow logs, artifacts). Same silent token renewal; a read, so one retry after a network problem.
   Future<List<int>> download(String path, {Map<String, String>? query, int maxBytes = 5 * 1024 * 1024, String? accept}) async {
-    final url = Uri.https('api.github.com', path, query);
+    final url = _url('api.github.com', path, query);
     var token = await auth.validAccessToken();
     var refreshed = false;
     var retried = false;

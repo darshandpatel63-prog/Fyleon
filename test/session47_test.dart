@@ -43,7 +43,7 @@ class Router implements GitHubHttp {
   Future<HttpResult> send(String method, Uri url, {Map<String, String> headers = const {}, Object? jsonBody}) async => _run(method, url, jsonBody);
 }
 
-HttpResult ok(Object j, [int status = 200]) => j is List ? HttpResult(status, const {}, const {}, list: j) : HttpResult(status, j as Map<String, dynamic>, const {});
+HttpResult ok(Object j, [int status = 200]) => j is List ? HttpResult(status, const {}, const {}, list: j) : HttpResult(status, Map<String, dynamic>.from(j as Map), const {});
 HttpResult err(int s, [String m = 'nope']) => HttpResult(s, {'message': m}, const {});
 
 Future<GitHubRepos> repos(Router r) async {
@@ -117,6 +117,21 @@ void main() {
     test('normal commit update is safe, force update needs typed confirmation', () {
       expect(classifyOperation('PATCH', '/repos/o/r/git/refs/heads/x', {'sha': 'a', 'force': false}), DangerLevel.safe);
       expect(classifyOperation('PATCH', '/repos/o/r/git/refs/heads/x', {'sha': 'a', 'force': true}), DangerLevel.confirm);
+    });
+  });
+
+  group('addresses are encoded exactly once', () {
+    test('a branch with a slash and a file with a space', () async {
+      final seen = <String>[];
+      final router = Router((m, path, q, body) {
+        seen.add(path);
+        return ok({'object': {'sha': 'H'}, 'type': 'file', 'encoding': 'base64', 'content': base64Encode(b('x')), 'sha': 'S', 'size': 1});
+      });
+      final svc = await repos(router);
+      await svc.branchHead(repo, 'fyleon-backup/my site');
+      await svc.readFile(repo, 'a b/c#d.txt', 'main');
+      expect(seen[0], '/repos/octo/site/git/ref/heads/fyleon-backup/my site');
+      expect(seen[1], '/repos/octo/site/contents/a b/c#d.txt');
     });
   });
 
