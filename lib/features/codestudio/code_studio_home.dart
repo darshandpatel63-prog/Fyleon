@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -152,16 +153,19 @@ class CodeStudioHome extends ConsumerWidget {
             const SizedBox(height: 12),
             const NativeAdTile(),
             const SizedBox(height: 8),
-            Text('Status', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            for (final item in studioItems)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(item.ready ? Icons.check_circle_rounded : Icons.schedule_rounded, color: item.ready ? Colors.green : scheme.outline),
-                title: Text(item.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text(item.detail),
-                trailing: item.ready ? null : const Text('Coming'),
-              ),
+            // Developer status list: only in debug builds. A release app must not show "Coming" items to users.
+            if (kDebugMode) ...[
+              Text('Status (debug builds only)', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800)),
+              const SizedBox(height: 8),
+              for (final item in studioItems)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(item.ready ? Icons.check_circle_rounded : Icons.schedule_rounded, color: item.ready ? Colors.green : scheme.outline),
+                  title: Text(item.title, style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text(item.detail),
+                  trailing: item.ready ? null : const Text('Coming'),
+                ),
+            ],
           ],
         ),
       ),

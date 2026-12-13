@@ -12,6 +12,7 @@ import '../application/collections_providers.dart';
 import '../data/file_ops.dart';
 import '../domain/file_item.dart';
 import 'file_collection_view.dart';
+import '../../../shared/utils/dispose_later.dart';
 
 /// PIN protected folder kept inside Fyleon's private storage.
 class SafeFolderScreen extends ConsumerStatefulWidget {
@@ -119,8 +120,8 @@ class _SafeFolderScreenState extends ConsumerState<SafeFolderScreen> {
         ),
       ),
     );
-    a.dispose();
-    b.dispose();
+    disposeLater(a);
+    disposeLater(b);
     return r;
   }
 
@@ -148,7 +149,7 @@ class _SafeFolderScreenState extends ConsumerState<SafeFolderScreen> {
         ],
       ),
     );
-    c.dispose();
+    disposeLater(c);
     return r;
   }
 

@@ -6,6 +6,7 @@ import 'gps_format.dart';
 import 'gps_models.dart';
 import 'gps_policy.dart';
 import 'gps_prefs.dart';
+import '../../shared/utils/dispose_later.dart';
 
 /// Everything about the look of the stamp. It opens at the bottom of the camera screen while the live preview stays visible
 /// above it: drag the stamp with one finger, resize it with two fingers, and watch every change at once.
@@ -77,7 +78,7 @@ class _StampEditorSheetState extends ConsumerState<StampEditorSheet> {
         ],
       ),
     );
-    c.dispose();
+    disposeLater(c);
     if (name == null || name.trim().isEmpty) return;
     await ref.read(stampTemplatesProvider.notifier).save(name, ref.read(stampSettingsProvider));
   }

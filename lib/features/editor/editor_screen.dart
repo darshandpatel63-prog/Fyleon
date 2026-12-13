@@ -16,6 +16,7 @@ import '../files/data/file_ops.dart';
 import '../files/domain/file_item.dart';
 import '../files/domain/file_kind.dart';
 import '../preview/preview_screen.dart';
+import '../../shared/utils/dispose_later.dart';
 import 'caret_tools.dart';
 import 'code_tools.dart';
 import 'highlighting_controller.dart';
@@ -412,7 +413,7 @@ class _EditorScreenState extends State<EditorScreen> {
         ],
       ),
     );
-    controller.dispose();
+    disposeLater(controller); // not now: the dialog is still closing
     final n = int.tryParse((r ?? '').trim());
     if (n != null) _jumpToLine(n.clamp(1, _lineCount), 1);
   }

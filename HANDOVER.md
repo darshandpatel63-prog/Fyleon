@@ -143,6 +143,12 @@ GOOD NEWS from the owner's screenshots (build #89): the debug APK was BUILT ("Fy
 UPDATE after the re-run: only 1 test was left (session47 "files read decodes base64": its log expectation still had the old, wrongly decoded address; fixed to `my%20file.txt`). Expected now: 0 failing tests.
 Next: owner commits this zip and re-runs. Then real-device checks of CS7-CS10 and Forge; then CS13 terminal / GitHub-connected Fyleon Actions.
 
+## Session 54: owner's first real-device test of CS1-CS11 (screenshots) - two fixes
+Report from the phone: everything else works ("baaki done chhe"). Two things:
+1. Editor menu > Go to line showed a red error screen in the DEBUG app: `'_dependents.isEmpty': is not true` (framework.dart 6281). Cause: `controller.dispose()` right after `await showDialog(...)` while the dialog is still closing. Fixed with `disposeLater()` (`lib/shared/utils/dispose_later.dart`) in 4 places: editor `_goToLine`, GPS camera `stamp_editor_sheet.dart` (save design), Safe folder PIN dialogs (enter PIN and create PIN). Regression test `test/session53_test.dart` scans lib/ for the pattern.
+2. The "Status" list on the Code Studio page (with green ticks and "Coming") is now shown in debug builds only (`kDebugMode`); release builds do not show it.
+Next: re-run build; continue real-device checks (GitHub repos / Actions / PR / releases / Forge) and then CS13 terminal or GitHub-connected Fyleon Actions.
+
 ## Rules for the next session
 0. **Owner wants BIG updates**: several features per session, not one small thing (he has worked on this project for many days). Group 5-7 related items, build them all, then one ZIP. Quality rule stays: re-read the new code against real repo symbols before zipping.
 1. Read this file, then ROADMAP.md. Continue from "Next steps". Do NOT restart or re-plan.
