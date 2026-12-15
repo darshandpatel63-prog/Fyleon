@@ -2,7 +2,7 @@ name: fyleon
 description: "Fyleon - open anything. Universal file viewer and editor."
 publish_to: "none"
 # version: <name>+<build>. The CI overrides the build number with the run number.
-version: 0.8.0+1
+version: 0.8.1+1
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
