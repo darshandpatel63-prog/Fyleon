@@ -90,7 +90,7 @@ ForgeParseResult parseForge(String text, {required Set<String> knownActions}) {
       if (!const {'deny', 'allow'}.contains(net)) err('network must be deny or allow.', where: 'permissions');
       if (!const {'none', 'read', 'write'}.contains(gh)) err('github must be none, read or write.', where: 'permissions');
       perms = ForgePermissions(workspace: ws, network: net, github: gh);
-      if (net == 'allow' || gh != 'none') warn('Network and GitHub access are not available to Forge steps in this version.', where: 'permissions');
+      if (net == 'allow') warn('General network access is not available to Forge steps in this version (GitHub actions use the "github" permission).', where: 'permissions');
     }
   }
 
@@ -227,6 +227,12 @@ ForgeParseResult parseForge(String text, {required Set<String> knownActions}) {
       if (s.uses != null && knownActions.contains(s.uses) && _writeActions.contains(s.uses!.split('@').first) && !perms.canWrite) {
         err('"${s.uses}" writes files, so the workflow needs "permissions: { workspace: read-write }".', where: 'jobs.${j.id}.steps[${i + 1}]');
       }
+      if (s.uses != null && knownActions.contains(s.uses)) {
+        final base = s.uses!.split('@').first;
+        final w = 'jobs.${j.id}.steps[${i + 1}]';
+        if (_githubWriteActions.contains(base) && perms.github != 'write') err('"${s.uses}" changes something on GitHub, so the workflow needs "permissions: { github: write }".', where: w);
+        if (_githubReadActions.contains(base) && perms.github == 'none') err('"${s.uses}" reads from GitHub, so the workflow needs "permissions: { github: read }" (or write).', where: w);
+      }
       if (s.run != null && !perms.canWrite) warn('A shell command can change files; consider "workspace: read-write" if it needs to.', where: 'jobs.${j.id}.steps[${i + 1}]');
     }
   }
@@ -238,7 +244,11 @@ ForgeParseResult parseForge(String text, {required Set<String> knownActions}) {
 }
 
 /// Actions that write files (they need workspace: read-write). Kept here so the validator can check without running anything.
-const _writeActions = {'fyleon/zip-create', 'fyleon/backup-local', 'fyleon/file-copy'};
+const _writeActions = {'fyleon/zip-create', 'fyleon/backup-local', 'fyleon/file-copy', 'fyleon/github-download-artifact'};
+
+/// GitHub actions by the level they need ("github: write" also allows the read ones).
+const _githubWriteActions = {'fyleon/github-backup', 'fyleon/github-trigger-workflow', 'fyleon/github-create-release', 'fyleon/github-create-issue'};
+const _githubReadActions = {'fyleon/github-run-result', 'fyleon/github-download-artifact', 'fyleon/github-repo-status'};
 
 bool _hasCycle(Map<String, ForgeJob> jobs) {
   final state = <String, int>{}; // 1 = visiting, 2 = done

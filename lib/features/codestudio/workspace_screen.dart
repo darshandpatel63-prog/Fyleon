@@ -14,6 +14,7 @@ import '../files/presentation/file_actions.dart';
 import '../../shared/widgets/animations.dart';
 import 'zipws/zip_workspace_screen.dart';
 import 'forge/forge_screen.dart';
+import 'terminal/terminal_screen.dart';
 import 'bugs/problems_screen.dart';
 import 'bugs/project_scan.dart';
 import 'core/open_tabs.dart';
@@ -497,6 +498,7 @@ class _WorkspaceScreenState extends ConsumerState<WorkspaceScreen> {
         appBar: AppBar(
           title: Text(projectNameOf(widget.root), maxLines: 1, overflow: TextOverflow.ellipsis),
           actions: [
+            IconButton(tooltip: 'Terminal', icon: const Icon(Icons.terminal_rounded), onPressed: () => Navigator.of(context).push(fadeSlideRoute(TerminalScreen(root: widget.root)))),
             IconButton(tooltip: 'Fyleon Forge (local workflows)', icon: const Icon(Icons.bolt_rounded), onPressed: () => Navigator.of(context).push(fadeSlideRoute(ForgeScreen(root: widget.root)))),
             IconButton(tooltip: 'Check project for problems', icon: const Icon(Icons.bug_report_outlined), onPressed: _bugCheck),
             if (_canPreviewActive) IconButton(tooltip: 'Preview (saved file)', icon: const Icon(Icons.play_circle_outline_rounded), onPressed: _previewActive),

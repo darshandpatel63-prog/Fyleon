@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/security/secret_store.dart';
 import '../../../core/storage/prefs.dart';
+import '../forge/forge_actions.dart' show ForgeGitHub;
 import 'github_api.dart';
+import 'github_forge_bridge.dart';
 import 'github_auth.dart';
 import 'github_auth_manager.dart';
 import 'github_credentials.dart';
@@ -28,6 +30,9 @@ final githubAuthManagerProvider = Provider<GitHubAuthManager>((ref) => GitHubAut
 final githubApiProvider = Provider<GitHubApi>((ref) => GitHubApi(ref.read(githubAuthManagerProvider), ref.read(githubHttpProvider)));
 
 final githubReposProvider = Provider<GitHubRepos>((ref) => GitHubRepos(ref.read(githubApiProvider)));
+
+/// The GitHub side of Forge workflows. It checks "connected" at run time; local steps never use it.
+final forgeGitHubProvider = Provider<ForgeGitHub>((ref) => GitHubForgeBridge(ref.read(githubApiProvider), isConnected: () => ref.read(githubConnectionProvider).connected));
 
 enum GitHubStatus { disconnected, connecting, connected, needsReconnect }
 

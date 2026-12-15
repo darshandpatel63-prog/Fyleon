@@ -53,7 +53,10 @@ ShellExecutor platformShell() => (Platform.isAndroid || Platform.isIOS) ? const 
 enum StepStatus { success, failed, skipped, cancelled }
 
 class StepReport {
-  const StepReport(this.job, this.name, this.status, [this.message = '']);
+  const StepReport(this.job, this.name, this.status, [this.message = '', this.remote = false]);
+
+  /// true = this step talked to GitHub (shown as GITHUB); false = it ran on this device only.
+  final bool remote;
 
   final String job;
   final String name;
@@ -104,6 +107,9 @@ class ForgeRunner {
     bool Function()? cancelled,
     void Function(String line)? onLine,
     bool persistLog = true,
+    ForgeGitHub? github,
+    bool githubWritesConfirmed = false,
+    Future<void> Function(Duration)? sleep,
   }) async {
     final started = _now();
     final report = RunReport(wf.name, started);
@@ -194,19 +200,29 @@ class ForgeRunner {
             log('[${job.id}] > ${step.name}');
             final timeout = Duration(minutes: step.timeoutMinutes ?? wf.timeoutMinutes);
             Map<String, String> outputs = const {};
+            var remote = false;
             if (step.uses != null) {
               final action = registry.find(step.uses!);
               if (action == null) throw ForgeActionError('Unknown action "${step.uses}".');
               if (action.writes && !wf.permissions.canWrite) throw ForgeActionError('"${action.id}" writes files but the workflow has no "workspace: read-write".');
+              final level = action.githubLevel;
+              if (level != null) {
+                remote = true;
+                final have = wf.permissions.github;
+                if (have == 'none' || (level == 'write' && have != 'write')) throw ForgeActionError('"${action.id}" needs "permissions: { github: $level }".');
+                if (github == null || !github.connected) throw const ForgeActionError('GitHub is not connected. Open Code Studio > GitHub and connect, then run this again. Local steps do not need GitHub.');
+                if (level == 'write' && !githubWritesConfirmed) throw const ForgeActionError('This step changes something on GitHub and needs your confirmation when you press Run.');
+                log('    (this step runs on GITHUB)');
+              }
               final args = {for (final e in step.withArgs.entries) e.key: interpolate(e.value, context)};
-              outputs = await action.run(ForgeActionCall(args: args, workspace: workspace, permissions: wf.permissions, log: (m) => log('    $m'), now: _now)).timeout(timeout, onTimeout: () => throw const ForgeActionError('The step took too long and was stopped.'));
+              outputs = await action.run(ForgeActionCall(args: args, workspace: workspace, permissions: wf.permissions, log: (m) => log('    $m'), now: _now, github: github, githubWritesConfirmed: githubWritesConfirmed, cancelled: stop, sleep: sleep ?? ((d) => Future<void>.delayed(d)))).timeout(timeout, onTimeout: () => throw const ForgeActionError('The step took too long and was stopped.'));
             } else {
               final cmd = interpolate(step.run!, context);
               final code = await shell.run(cmd, workspace: workspace, timeout: timeout, cancelled: stop, onLine: (l) => log('    $l'));
               if (code != 0) throw ForgeActionError('The command ended with code $code.');
             }
             if (step.id != null) context.stepOutputs[step.id!] = outputs;
-            report.steps.add(StepReport(job.id, step.name, StepStatus.success));
+            report.steps.add(StepReport(job.id, step.name, StepStatus.success, '', remote));
           } on ForgeActionError catch (e) {
             _fail(report, job, step, e.message, log, context, step.continueOnError, () => jobOk = false);
           } on ForgeExprError catch (e) {

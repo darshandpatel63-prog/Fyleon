@@ -44,11 +44,24 @@ Expressions: `${{ inputs.x }}`, `${{ env.X }}`, `${{ steps.id.outputs.key }}`, `
 | `fyleon/file-copy@v1` | yes | copies one file inside the project, never a secret file, never overwrites unless `overwrite: "true"` |
 Rules for every action: works only inside the project folder (`..`, absolute paths refused), never packs `.env`, `*.jks`, `*.pem`, `*.p12`, `*.key`, `key.properties`, `node_modules`, `build`, `.git`; writing needs `workspace: read-write` (checked when the file is opened AND before each step).
 
+## Fyleon Actions that use GitHub (steps are labelled GITHUB)
+They need `permissions: { github: read | write }` (write also allows read), a connected GitHub account, and for the ones that change GitHub the confirmation from the Run dialog (it lists every GitHub step and repository first). If GitHub is not connected only these steps fail (add `continue-on-error: true` to carry on); local steps keep working.
+| Action | Level | What it does |
+|---|---|---|
+| `fyleon/github-backup@v1` | write | repo, branch (default `fyleon-backup/<project>`), source, message: ONE commit with new / changed files; secrets and generated folders skipped; nothing deleted on GitHub; stops if the branch changed meanwhile |
+| `fyleon/github-trigger-workflow@v1` | write | repo, workflow (file name or name), ref, `input_<name>`: starts a GitHub Actions workflow with a manual trigger. Outputs `run_id`, `url` |
+| `fyleon/github-run-result@v1` | read | repo, run_id, wait (default true), timeout_minutes (default 20), poll_seconds, fail_on_failure (default true). Outputs `status`, `conclusion`, `url` |
+| `fyleon/github-download-artifact@v1` | read + writes a local file | repo, run_id, name, output, overwrite (needs `workspace: read-write`) |
+| `fyleon/github-repo-status@v1` | read | repo: default branch, head, latest run |
+| `fyleon/github-create-release@v1` | write | repo, tag, target, name, notes, draft (default true), asset (a file in the project) |
+| `fyleon/github-create-issue@v1` | write | repo, title, body |
+Not built: create pull request, release asset download, sync / restore from GitHub, user-made actions. The step time limit also limits waiting: for a build set `resources: { timeout_minutes: 45 }` (the template does). Two templates use these steps: "Backup to GitHub" and "Build the Android app on GitHub".
+
 ## Shell steps (`run:`)
 Only on Windows / macOS / Linux. On Android and iOS the step fails with a plain message. A confirmation dialog lists every command before a run.
 
 ## Limits and honesty
-- No network, no GitHub, no secrets inside Forge steps yet (the permissions are parsed so files stay forward compatible; `network: allow` and `github` give a warning).
+- No general network access and no secrets inside Forge steps yet (`network: allow` gives a warning). GitHub is available only through the GitHub actions above.
 - A step that is already running cannot be killed inside the app; cancel works between steps (shell commands are killed).
 - One workflow at a time per screen; nothing runs in the background and nothing runs by itself.
 - User-made actions, scheduled runs, retries and GitHub-connected actions are later work.

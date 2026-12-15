@@ -47,8 +47,9 @@ const studioItems = <StudioItem>[
   StudioItem('GitHub Actions', 'See runs and logs, start a workflow, download results', false),
   StudioItem('Fyleon Forge', 'Our own local workflows (.fyleon/forge/workflows/*.forge.yml): checked before running, permissions, inputs, live log, cancel, templates. Shell steps only on desktop', true),
   StudioItem('Fyleon Actions (local steps)', 'Ready-made steps: ZIP create / validate, local backup, checksums, JSON check, file copy', true),
-  StudioItem('Fyleon Actions with GitHub, and your own actions', 'Later: trigger GitHub workflows from Forge, backup to a repository, user-made actions', false),
-  StudioItem('Terminal', 'Only when you open it; optional runtimes', false),
+  StudioItem('Fyleon Actions with GitHub', 'In Forge workflows: upload a backup to a branch, start a GitHub workflow, wait for it, download its result, create a release or issue (marked GITHUB, confirmation first)', true),
+  StudioItem('Your own Fyleon Actions', 'Later: actions you write yourself', false),
+  StudioItem('Terminal', 'Built-in commands (ls, cd, cat, cp, mv, rm to Trash, grep, find, tree ...) inside the project on phone and desktop; real system shell optional and asked first for dangerous commands', true),
 ];
 
 /// Entry page of Fyleon Code Studio (phase CS0). It shows what works today and what is coming.

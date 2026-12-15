@@ -1,10 +1,12 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../shared/widgets/animations.dart';
 import '../../editor/editor_screen.dart';
+import '../github/github_connection.dart';
 import 'forge_actions.dart';
 import 'forge_model.dart';
 import 'forge_parser.dart';
@@ -13,16 +15,16 @@ import 'forge_templates.dart';
 
 /// Fyleon Forge for one project: workflows in `.fyleon/forge/workflows/`, run locally, logs. Nothing runs by itself and nothing
 /// leaves the phone: Forge steps cannot use the network or GitHub in this version. No banner ad here.
-class ForgeScreen extends StatefulWidget {
+class ForgeScreen extends ConsumerStatefulWidget {
   const ForgeScreen({super.key, required this.root});
 
   final String root;
 
   @override
-  State<ForgeScreen> createState() => _ForgeScreenState();
+  ConsumerState<ForgeScreen> createState() => _ForgeScreenState();
 }
 
-class _ForgeScreenState extends State<ForgeScreen> {
+class _ForgeScreenState extends ConsumerState<ForgeScreen> {
   final _registry = defaultForgeRegistry();
   List<File> _files = const [];
   final _results = <String, ForgeParseResult>{};
@@ -85,6 +87,13 @@ class _ForgeScreenState extends State<ForgeScreen> {
   Future<void> _run(File f, ForgeWorkflow wf) async {
     final values = {for (final i in wf.inputs) i.name: i.defaultValue};
     final shellSteps = wf.allSteps.where((s) => s.run != null).toList();
+    final githubSteps = [
+      for (final j in wf.jobs.values)
+        for (final s in j.steps)
+          if (s.uses != null && _registry.find(s.uses!)?.githubLevel != null) (job: j.id, step: s, level: _registry.find(s.uses!)!.githubLevel!),
+    ];
+    final connected = ref.read(githubConnectionProvider).connected;
+    final writesGitHub = githubSteps.any((g) => g.level == 'write');
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -93,6 +102,12 @@ class _ForgeScreenState extends State<ForgeScreen> {
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('It may ${wf.permissions.canWrite ? 'READ and WRITE files in this project' : 'only read files in this project'}. Network: ${wf.permissions.network == 'allow' ? 'allowed (not used by this version)' : 'off'}. Secret files (.env, keys) are never packed.', style: const TextStyle(fontSize: 12)),
+              if (githubSteps.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text('Steps that run on GITHUB (${connected ? 'connected' : 'NOT connected: these steps will fail, local steps still run'}):', style: const TextStyle(fontWeight: FontWeight.w700)),
+                for (final g in githubSteps) Text('  ${g.level == 'write' ? 'CHANGES' : 'reads'}: ${g.step.name} (${g.step.uses})${g.step.withArgs['repo'] == null ? '' : ' - ${g.step.withArgs['repo']}'}', style: const TextStyle(fontSize: 12)),
+                if (writesGitHub) const Text('Pressing Run allows these steps to change things on GitHub. Nothing else on GitHub is touched, and nothing is uploaded that is not listed in the log.', style: TextStyle(fontSize: 12)),
+              ],
               if (shellSteps.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 const Text('Shell commands that will run on this computer:', style: TextStyle(fontWeight: FontWeight.w700)),
@@ -120,7 +135,7 @@ class _ForgeScreenState extends State<ForgeScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    await Navigator.of(context).push(fadeSlideRoute(ForgeRunScreen(workflow: wf, root: widget.root, inputs: values)));
+    await Navigator.of(context).push(fadeSlideRoute(ForgeRunScreen(workflow: wf, root: widget.root, inputs: values, github: githubSteps.isEmpty ? null : ref.read(forgeGitHubProvider), githubWritesConfirmed: writesGitHub)));
     _scan();
   }
 
@@ -202,8 +217,10 @@ class _ForgeScreenState extends State<ForgeScreen> {
 
 /// Live view of one run. Cancel stops it before the next step.
 class ForgeRunScreen extends StatefulWidget {
-  const ForgeRunScreen({super.key, required this.workflow, required this.root, required this.inputs});
+  const ForgeRunScreen({super.key, required this.workflow, required this.root, required this.inputs, this.github, this.githubWritesConfirmed = false});
 
+  final ForgeGitHub? github;
+  final bool githubWritesConfirmed;
   final ForgeWorkflow workflow;
   final String root;
   final Map<String, String> inputs;
@@ -232,7 +249,7 @@ class _ForgeRunScreenState extends State<ForgeRunScreen> {
   }
 
   Future<void> _start() async {
-    final r = await ForgeRunner().run(widget.workflow, workspace: widget.root, inputs: widget.inputs, cancelled: () => _cancel, onLine: (l) {
+    final r = await ForgeRunner().run(widget.workflow, workspace: widget.root, inputs: widget.inputs, github: widget.github, githubWritesConfirmed: widget.githubWritesConfirmed, cancelled: () => _cancel, onLine: (l) {
       if (!mounted) return;
       setState(() => _lines.add(l));
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -257,6 +274,18 @@ class _ForgeRunScreenState extends State<ForgeRunScreen> {
               color: r.success ? Colors.green.withValues(alpha: 0.2) : scheme.errorContainer,
               padding: const EdgeInsets.all(12),
               child: Text(r.error != null ? 'Could not start: ${r.error}' : (r.success ? 'Finished: success' : (r.cancelled ? 'Stopped' : 'Finished: FAILED (${r.failedJobs.join(', ')})')), style: const TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          if (r != null && r.steps.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+              child: Wrap(spacing: 6, runSpacing: 4, children: [
+                for (final s in r.steps.where((s) => s.name != '(job)'))
+                  Chip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: Icon(s.status == StepStatus.success ? Icons.check_circle_rounded : (s.status == StepStatus.failed ? Icons.cancel_rounded : Icons.remove_circle_outline_rounded), size: 16, color: s.status == StepStatus.success ? Colors.green : (s.status == StepStatus.failed ? scheme.error : null)),
+                    label: Text('${s.remote ? 'GITHUB: ' : 'local: '}${s.name}', style: const TextStyle(fontSize: 11)),
+                  ),
+              ]),
             ),
           Expanded(child: ListView.builder(controller: _scroll, padding: const EdgeInsets.all(12), itemCount: _lines.length, itemBuilder: (_, i) => SelectableText(_lines[i], style: const TextStyle(fontFamily: 'monospace', fontSize: 11)))),
           if (r?.logPath != null) Padding(padding: const EdgeInsets.all(8), child: Text('Log: ${p.relative(r!.logPath!, from: widget.root)}', style: const TextStyle(fontSize: 11))),

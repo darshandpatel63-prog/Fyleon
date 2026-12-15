@@ -111,6 +111,81 @@ jobs:
           path: build/app-\${{ inputs.version }}.zip
           output: build/app-\${{ inputs.version }}.sha256
 '''),
+  ForgeTemplate('github-backup.forge.yml', 'Backup to GitHub (preview in the log)', 'Checks the project locally, then uploads it as one commit to a backup branch of your repository. Needs GitHub connected.', '''
+schema: fyleon.forge/v1
+name: GitHub backup
+description: Check JSON locally, make a local backup ZIP, then upload the project to a backup branch on GitHub.
+on: { manual: true }
+permissions: { workspace: read-write, github: write }
+inputs:
+  repo:
+    type: string
+    required: true
+    description: Your repository, like owner/name
+  branch:
+    type: string
+    default: fyleon-backup/my-project
+    description: Branch that receives the backup (created if missing)
+jobs:
+  local:
+    name: On this device
+    steps:
+      - name: Check JSON files
+        uses: fyleon/validate-json@v1
+      - name: Local backup first
+        uses: fyleon/backup-local@v1
+  github:
+    name: On GitHub
+    needs: [local]
+    steps:
+      - name: Upload to GitHub
+        uses: fyleon/github-backup@v1
+        with:
+          repo: \${{ inputs.repo }}
+          branch: \${{ inputs.branch }}
+          message: Fyleon backup
+'''),
+  ForgeTemplate('github-android-build.forge.yml', 'Build the Android app on GitHub', 'Starts your android.yml workflow on GitHub, waits for it, and downloads the result (needs GitHub connected).', '''
+schema: fyleon.forge/v1
+name: Build Android on GitHub
+description: Start the Android Build workflow on GitHub, wait for it and download its result.
+on: { manual: true }
+permissions: { workspace: read-write, github: write }
+resources: { timeout_minutes: 45 }
+inputs:
+  repo:
+    type: string
+    required: true
+    description: Your repository, like owner/name
+  variant:
+    type: choice
+    options: [debug, release]
+    default: debug
+jobs:
+  build:
+    name: Build on GitHub
+    steps:
+      - id: start
+        name: Start the workflow
+        uses: fyleon/github-trigger-workflow@v1
+        with:
+          repo: \${{ inputs.repo }}
+          workflow: android.yml
+          input_build_variant: \${{ inputs.variant }}
+      - id: result
+        name: Wait for the result
+        uses: fyleon/github-run-result@v1
+        with:
+          repo: \${{ inputs.repo }}
+          run_id: \${{ steps.start.outputs.run_id }}
+          timeout_minutes: "40"
+      - name: Download the result
+        uses: fyleon/github-download-artifact@v1
+        with:
+          repo: \${{ inputs.repo }}
+          run_id: \${{ steps.start.outputs.run_id }}
+          overwrite: "true"
+'''),
   ForgeTemplate('android-build.forge.yml', 'Android build (desktop only)', 'Runs flutter build on a desktop computer that has Flutter. On Android use GitHub Actions instead.', '''
 schema: fyleon.forge/v1
 name: Android build

@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import '../github/github_backup_plan.dart';
 import '../zipws/zip_workspace.dart';
+import 'forge_github.dart' show githubForgeActions;
 import 'forge_model.dart';
 
 /// Fyleon Actions (local part): ready-made steps for Forge workflows. Each action works ONLY inside the workspace folder,
@@ -22,8 +23,43 @@ class ForgeActionError implements Exception {
   String toString() => message;
 }
 
+/// What GitHub-connected actions may do. The real implementation lives next to the GitHub code (github_forge_bridge.dart); tests use a fake.
+/// Every method works on repositories the Fyleon GitHub App can see, and none of them runs unless the workflow has
+/// "permissions: { github: read | write }" and the user confirmed the run.
+abstract class ForgeGitHub {
+  bool get connected;
+
+  /// Uploads the project folder [sourceAbs] as ONE commit on [branch] (created if missing). Returns a short summary.
+  Future<Map<String, String>> backup({required String repo, required String branch, required String sourceAbs, required String message, required void Function(String) log});
+
+  Future<Map<String, String>> dispatch({required String repo, required String workflow, required String ref, required Map<String, String> inputs});
+
+  /// status: queued | in_progress | completed; conclusion: success | failure | ... (null while running)
+  Future<({String status, String? conclusion, String url})> runStatus({required String repo, required String runId});
+
+  Future<String> downloadArtifact({required String repo, required String runId, required String name, required String outputAbs});
+
+  Future<Map<String, String>> repoStatus({required String repo});
+
+  Future<Map<String, String>> createRelease({required String repo, required String tag, required String target, required String name, required String notes, required bool draft, String? assetAbs});
+
+  Future<Map<String, String>> createIssue({required String repo, required String title, required String body});
+}
+
+Future<void> _defaultSleep(Duration d) => Future<void>.delayed(d);
+
 class ForgeActionCall {
-  ForgeActionCall({required this.args, required this.workspace, required this.permissions, required this.log, required this.now});
+  ForgeActionCall({required this.args, required this.workspace, required this.permissions, required this.log, required this.now, this.github, this.githubWritesConfirmed = false, this.cancelled, this.sleep = _defaultSleep});
+
+  /// Replaceable in tests so waiting is instant.
+  final Future<void> Function(Duration) sleep;
+
+  /// null when GitHub is not connected.
+  final ForgeGitHub? github;
+
+  /// true only when the user pressed Run in the dialog that listed the GitHub steps.
+  final bool githubWritesConfirmed;
+  final bool Function()? cancelled;
 
   final Map<String, String> args;
   final String workspace;
@@ -51,6 +87,9 @@ abstract class ForgeAction {
 
   /// true = writes files, needs "workspace: read-write".
   bool get writes;
+
+  /// null = a local action. 'read' / 'write' = talks to GitHub and needs "permissions: { github: ... }". Shown as GITHUB in the log.
+  String? get githubLevel => null;
 
   Future<Map<String, String>> run(ForgeActionCall call);
 }
@@ -320,4 +359,4 @@ class ForgeRegistry {
   List<ForgeAction> get all => _byId.values.toList()..sort((a, b) => a.id.compareTo(b.id));
 }
 
-ForgeRegistry defaultForgeRegistry() => ForgeRegistry([ChecksumAction(), ZipCreateAction(), ZipValidateAction(), BackupLocalAction(), ValidateJsonAction(), FileCopyAction()]);
+ForgeRegistry defaultForgeRegistry() => ForgeRegistry([ChecksumAction(), ZipCreateAction(), ZipValidateAction(), BackupLocalAction(), ValidateJsonAction(), FileCopyAction(), ...githubForgeActions()]);
